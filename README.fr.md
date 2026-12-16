@@ -1,0 +1,116 @@
+<div align="center">
+
+[English](./README.md) · [العربية](./README.ar.md) · **Français** · [Español](./README.es.md)
+
+# RepoAtlas
+
+**Cerveau de portefeuille multi-dépôts et outils d’IA sans RAG, propulsé par SubQ Savant 1.4 (fenêtre de contexte de `4 194 304` jetons + Prompt Caching).**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Node.js >= 20](https://img.shields.io/badge/Node.js-%3E%3D20.0.0-brightgreen.svg)](https://nodejs.org/)
+[![Dependencies: Zero](https://img.shields.io/badge/dependencies-0-success.svg)](#démarrage-rapide-débutants--développeurs)
+[![BuiltWithSavant](https://img.shields.io/badge/%23BuiltWithSavant-SubQ%20Savant%201.4-4f6bff.svg)](https://console.subq.ai/api-keys)
+
+*Découvrez tous vos projets créés avec l’IA sur vos disques locaux et GitHub, empaquetez-les en une seule passe dans une fenêtre de 4 millions de jetons sans découpage RAG ni base vectorielle, et auditez maturité, doublons, architecture, failles de sécurité et modules réutilisables.*
+
+</div>
+
+---
+
+## Aperçu visuel
+
+| Tableau de portefeuille & télémétrie en direct | Carte d’architecture interactive inter-dépôts |
+|---|---|
+| ![Tableau de portefeuille](./docs/screenshots/portfolio-board.png) | ![Carte d’architecture](./docs/screenshots/architecture-map.png) |
+
+| Audit de sécurité ligne par ligne (Deep X-Ray) | Exportateur de modèles & Prompt Cache |
+|---|---|
+| ![Audit approfondi](./docs/screenshots/deep-audit.png) | ![Modèles réutilisables](./docs/screenshots/reusable-templates.png) |
+
+---
+
+## Pourquoi RepoAtlas ?
+
+Les développeurs utilisant **Antigravity**, **Claude Code**, **Cursor**, **VS Code**, **Windsurf** ou **OpenCode** accumulent des dizaines de dossiers locaux et dépôts GitHub : prototypes inachevés, applications prêtes pour la production, doublons obsolètes et anciens dépôts contenant pourtant du code précieux.
+
+Les outils RAG classiques fragmentent le code et manquent la vue d’ensemble : ils ne voient pas lorsqu’un frontend appelle `/api/v2/metrics` alors que le backend sert `/api/v1/metrics`, ou qu’un vieux dépôt abandonné contient déjà un vérificateur HMAC prêt pour la production. **RepoAtlas supprime totalement le RAG** en envoyant votre portefeuille complet à **SubQ Savant 1.4** (avec découpage automatique en lots `≤ 3,5 M` si votre sélection dépasse `4M` jetons) à un coût ~30× inférieur aux modèles de classe Sonnet.
+
+---
+
+## Intégration de SubQ Savant 1.4 & Résultats vérifiés en direct
+
+- **Intégration API directe sans SDK (`src/savant.js`) :** Appels SSE directs vers `https://api.subq.ai/v1/chat/completions` (`model: "subq-savant-1.4"`) avec effort de raisonnement configurable (`low` / `high`) et télémétrie en direct (`Clone / Pack / Savant`).
+- **Empaquetage XML sans RAG (`src/packer.js`) :** Sérialise les projets en blocs `<portfolio>` / `<project>` / `<file>` avec estimation BPE exacte, allocation équitable, masquage local des secrets et découpage automatique `≤ 3,5 M`.
+- **Prompt Caching (`0,01 $ / 1M` jetons en cache vs `0,10 $ / 1M`) :** Garde vos dépôts en cache pour exécuter les 4 lentilles et poser des questions de suivi pour moins d’un centime.
+
+### Benchmark réel vérifié (15 dépôts GitHub)
+
+| Indicateur | Résultat mesuré en direct |
+|---|---|
+| **Portefeuille analysé** | `15` dépôts GitHub · `1 990` fichiers · `0` RAG / `0` base vectorielle |
+| **Jetons traités** | `5 703 045` jetons Prompt + `36 038` jetons Output |
+| **Coût réel** | **`$0.5883`** (~`30×` moins cher que Sonnet ≈ `$17.65`) |
+| **Protection des secrets** | **`34` secrets** masqués localement avant tout envoi |
+| **Prompt Cache en direct** | **`794 496` jetons** pour **`$0.008658`** (`< 1 cent`) |
+| **Total SubQ Console** | Plus de **`10 018 088` jetons** vérifiés sur console.subq.ai |
+
+> Conçu pour le concours SubQ Contextmaxxing — [`https://subq.ai/contextmax`](https://subq.ai/contextmax) (`#BuiltWithSavant` `#contest` `@subquadratic`).
+
+---
+
+## Démarrage rapide (Débutants & Développeurs)
+
+Zéro dépendance externe (`0 dépendances npm`). Nécessite uniquement **[Node.js ≥ 20](https://nodejs.org/)**.
+
+### Option 1 — Lanceur bureau en 1 clic (Recommandé pour débutants)
+Double-cliquez simplement sur le lanceur adapté à votre système :
+- **Windows :** [`Start-RepoAtlas.bat`](./Start-RepoAtlas.bat)
+- **macOS :** [`Start-RepoAtlas.command`](./Start-RepoAtlas.command)
+- **Linux :** [`./start-repoatlas.sh`](./start-repoatlas.sh)
+
+Il vérifie Node.js ≥ 20, démarre le serveur local sur `127.0.0.1` (avec bascule automatique si le port `4173` est occupé) et ouvre RepoAtlas dans une fenêtre d’application autonome.
+
+### Option 2 — Installer comme application bureau (PWA)
+Depuis `http://localhost:4173` dans Chrome ou Edge, cliquez sur **Installer RepoAtlas** dans la barre d’adresse pour créer un raccourci natif (0 Mo supplémentaire).
+
+### Option 3 — Ligne de commande / `npx`
+```bash
+npx github:bmubook/repo-atlas
+```
+Ou localement :
+```bash
+git clone https://github.com/bmubook/repo-atlas.git
+cd repo-atlas
+node server.js
+```
+Puis ouvrez :
+```text
+http://localhost:4173
+```
+
+---
+
+## Configuration en 30 secondes & Mode démo
+
+1. **Tester sans clé API :** Cliquez sur **Explorer l’espace de démo d’abord (sans clé API)** pour tester les 5 projets de `demo-workspace/`, le calcul BPE, le détail par dossier et l’export de modèles sans aucun jeton.
+2. **Connecter SubQ Savant 1.4 (BYOK) :** Créez votre clé sur [`console.subq.ai/api-keys`](https://console.subq.ai/api-keys) et testez-la directement dans RepoAtlas (enregistrée localement dans `.env`, ignorée par Git).
+3. **Connecter GitHub (Optionnel) :** Utilisez **Créer un jeton GitHub (pré-rempli)**, `gh auth login`, un nom d’utilisateur public ou l’URL directe d’un dépôt.
+
+---
+
+## Fonctionnalités & Sécurité
+
+- **Découverte locale multi-OS & scan complet des disques (`src/discovery.js`) :** Compatible Windows, macOS et Linux (`~/Developer`, `~/Projects`, `/Volumes`, exclusions `~/Library` et caches système), plus découpage par sous-dossiers.
+- **4 lentilles sur Prompt Cache + Chat à < 0,01 $ (`src/savant.js`) :** Portefeuille, Modèles & doublons, Audit sécurité/bugs (avec sélecteur de projet intégré) et Préparation au lancement.
+- **Rapports persistants & Exports :** Sauvegarde automatique dans `reports/` (`Charger le dernier rapport`), exports `.md` et `.json`, et exportateur de modèles nettoyés (`SONNET_HANDOFF_PROMPT.md`).
+- **Sécurité locale stricte :** Écoute sur `127.0.0.1`, protection DNS-rebinding & CSRF par port exact, en-têtes `X-Frame-Options: DENY`, masquage local automatique de `.env*`, `.dev.vars*`, `secrets/`, jetons et clés privées avant tout envoi API, et accessibilité **WCAG 2.2 AAA** en 4 langues (`EN`, `AR`, `FR`, `ES`).
+
+---
+
+## Vérification & Licence
+
+```bash
+npm test
+```
+
+Licence : [MIT](./LICENSE)

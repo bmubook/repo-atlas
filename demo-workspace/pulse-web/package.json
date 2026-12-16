@@ -1,0 +1,9 @@
+{
+  "name": "pulse-web",
+  "version": "1.1.0",
+  "description": "Frontend client for Pulse analytics.",
+  "type": "module",
+  "scripts": {
+    "dev": "node src/client.js"
+  }
+}

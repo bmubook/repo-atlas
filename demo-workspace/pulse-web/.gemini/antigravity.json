@@ -1,0 +1,5 @@
+{
+  "workspace": "pulse-web",
+  "agent": "antigravity",
+  "notes": "Targets pulse-api v2 metrics endpoint"
+}

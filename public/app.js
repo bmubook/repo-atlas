@@ -1,0 +1,3590 @@
+import {
+  LOCALES,
+  initialLocale,
+  setLocale,
+  onLocaleChange,
+  currentLocale,
+  currentIntlLocale,
+  t,
+  fmt
+} from './i18n/index.js';
+
+/* =========================================================================
+   State
+   ========================================================================= */
+const state = {
+  health: null,
+  exploreDemoMode: false,
+  sourceMode: null, // null | 'local' | 'github'
+  githubSetupDone: false,
+  localProjects: [],
+  possibleProjects: [],
+  duplicateGroups: [],
+  selectedDrives: new Set(),
+  lastScanInfo: null,
+  lastScanProgress: null,
+  activeScanId: null,
+  batchPlan: null,
+  activeLens: 'catalog',
+  templateToast: '',
+  previewAbort: null,
+  previewTimer: null,
+  githubRepos: [],
+  githubSummary: null,
+  selectedLocalPaths: new Set(),
+  selectedGithubRepos: new Set(),
+  aiFilter: 'ALL',
+  statusFilter: 'all',
+  severityFilter: 'all',
+  sessionId: null,
+  portfolioAnalysis: null,
+  xrayAnalysis: null,
+  xrayProjectName: '',
+  lastTelemetry: null,
+  lastTimings: null,
+  lastPackStats: null,
+  lastWarningAnalysis: null,
+  chatHistory: [],
+  mapZoom: 1,
+  mapGraph: null,
+  mapLabel: { key: 'map.portfolio', vars: {} },
+  selectedNodeId: null,
+  loading: false,
+  activeAbort: null
+};
+
+const TAB_SOURCE_KEY = 'ra-tab-source';
+const TAB_GH_DONE_KEY = 'ra-tab-gh-done';
+const TAB_GH_USER_KEY = 'ra-tab-gh-user';
+const TAB_RESULTS_KEY = 'ra-tab-results';
+
+function persistTabNavState() {
+  try {
+    if (state.sourceMode === 'local' || state.sourceMode === 'github') {
+      sessionStorage.setItem(TAB_SOURCE_KEY, state.sourceMode);
+      sessionStorage.setItem(TAB_GH_DONE_KEY, state.githubSetupDone ? '1' : '0');
+    } else {
+      sessionStorage.removeItem(TAB_SOURCE_KEY);
+      sessionStorage.removeItem(TAB_GH_DONE_KEY);
+      sessionStorage.removeItem(TAB_GH_USER_KEY);
+      sessionStorage.removeItem(TAB_RESULTS_KEY);
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+function persistTabResults() {
+  try {
+    if (!state.portfolioAnalysis && !state.xrayAnalysis) {
+      sessionStorage.removeItem(TAB_RESULTS_KEY);
+      return;
+    }
+    sessionStorage.setItem(
+      TAB_RESULTS_KEY,
+      JSON.stringify({
+        sourceMode: state.sourceMode,
+        activeLens: state.activeLens,
+        sessionId: state.sessionId,
+        portfolioAnalysis: state.portfolioAnalysis,
+        xrayAnalysis: state.xrayAnalysis,
+        xrayProjectName: state.xrayProjectName,
+        lastTelemetry: state.lastTelemetry,
+        lastTimings: state.lastTimings,
+        lastPackStats: state.lastPackStats,
+        mapGraph: state.mapGraph,
+        mapLabel: state.mapLabel
+      })
+    );
+  } catch {
+    /* ignore quota errors */
+  }
+}
+
+const $ = (id) => document.getElementById(id);
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function esc(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+async function apiPost(path, body = {}, { signal = null } = {}) {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+async function apiPostStream(path, body = {}, { signal = null, onStage = null } = {}) {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...body, stream: true }),
+    signal
+  });
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.error || `HTTP ${res.status}`);
+  }
+  const ctype = res.headers.get('content-type') || '';
+  if (!ctype.includes('ndjson') || !res.body) {
+    return res.json();
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  let finalData = null;
+
+  const handleLine = (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let evt;
+    try {
+      evt = JSON.parse(trimmed);
+    } catch {
+      return;
+    }
+    if (evt.type === 'stage') {
+      onStage?.(evt);
+    } else if (evt.type === 'done') {
+      finalData = evt.data;
+    } else if (evt.type === 'error') {
+      throw new Error(evt.error || 'Analysis failed.');
+    }
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let nlIdx;
+    while ((nlIdx = buf.indexOf('\n')) !== -1) {
+      const line = buf.slice(0, nlIdx);
+      buf = buf.slice(nlIdx + 1);
+      handleLine(line);
+    }
+  }
+  if (buf.trim()) handleLine(buf);
+  if (!finalData) {
+    throw new Error('Empty response stream.');
+  }
+  return finalData;
+}
+
+/* =========================================================================
+   Accessible helpers
+   ========================================================================= */
+function localizeErrorMessage(message) {
+  const raw = String(message || '').trim();
+  if (!raw) return '';
+  if (/context window|exceed.*4194304|maximum context length|shorten the messages/i.test(raw)) {
+    return t('err.contextOverflow');
+  }
+  if (/401|403|unauthorized|invalid.*api.?key|bad credentials/i.test(raw)) {
+    return t('err.authInvalid');
+  }
+  if (/session expired|not found/i.test(raw)) {
+    return t('err.sessionExpired');
+  }
+  if (/429|rate limit|too many requests/i.test(raw)) {
+    return t('err.rateLimit');
+  }
+  if (/github clone timed out/i.test(raw)) {
+    return t('err.gitCloneTimeout');
+  }
+  if (/timed out|timeout|ETIMEDOUT/i.test(raw)) {
+    return t('err.timeout');
+  }
+  if (/fetch failed|networkerror|failed to fetch|ECONNREFUSED|ENOTFOUND/i.test(raw)) {
+    return t('err.network');
+  }
+  return raw;
+}
+
+function showError(message) {
+  const el = $('errorBar');
+  const localized = localizeErrorMessage(message);
+  el.textContent = localized;
+  el.classList.toggle('hidden', !localized);
+}
+
+function renderWarnings() {
+  const bar = $('warningBar');
+  const msgs = [];
+  const trunc = state.lastPackStats?.truncatedFilesCount || 0;
+  if (trunc > 0) {
+    msgs.push(`<p>${esc(t('warn.truncated', { n: fmt(trunc) }))}</p>`);
+  }
+  if (state.lastWarningAnalysis?.parseWarning) {
+    const raw = state.lastWarningAnalysis.rawFallback || '';
+    msgs.push(
+      `<p>${esc(t('warn.parseFallback'))}</p>` +
+        (raw
+          ? `<details><summary>${esc(t('warn.rawOutput'))}</summary><div class="code-snippet">${esc(raw.slice(0, 6000))}</div></details>`
+          : '')
+    );
+  }
+  if (msgs.length === 0) {
+    bar.classList.add('hidden');
+    bar.innerHTML = '';
+  } else {
+    bar.innerHTML = msgs.join('');
+    bar.classList.remove('hidden');
+  }
+}
+
+let loadingStartedAt = 0;
+let loadingTimerId = null;
+let loadingStateMeta = { maxTimeoutSec: 360, phasesNote: '', savantWaitStartedAt: 0 };
+
+function formatElapsedMmSs(ms) {
+  const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
+  const m = String(Math.floor(totalSec / 60)).padStart(2, '0');
+  const s = String(totalSec % 60).padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+function updateLoadingTimerUi() {
+  if (!loadingStartedAt) return;
+  const elapsedMs = Date.now() - loadingStartedAt;
+  const timerEl = $('loadingTimer');
+  const subEl = $('loadingSub');
+  if (timerEl) timerEl.textContent = formatElapsedMmSs(elapsedMs);
+  if (subEl) {
+    subEl.textContent = t('loading.elapsedSub', {
+      elapsed: formatElapsedMmSs(elapsedMs),
+      max: fmt(loadingStateMeta.maxTimeoutSec || 360),
+      phases: loadingStateMeta.phasesNote || ''
+    });
+    subEl.classList.remove('hidden');
+  }
+  if (loadingStateMeta.savantWaitStartedAt > 0) {
+    const fillEl = $('loadingProgressFill');
+    if (fillEl) {
+      const waitSec = (Date.now() - loadingStateMeta.savantWaitStartedAt) / 1000;
+      const pct = Math.min(72, 55 + 17 * (1 - Math.exp(-waitSec / 18)));
+      fillEl.style.width = `${pct.toFixed(1)}%`;
+    }
+  }
+}
+
+function setLoading(
+  on,
+  text = '',
+  abortController = null,
+  { keepTimer = false, progressPct = null, maxTimeoutSec = 360, phasesNote = '', inSavantWait = false } = {}
+) {
+  state.loading = on;
+  state.activeAbort = on ? abortController : null;
+  $('loadingText').textContent = text || t('loading.default');
+  $('loadingBar').classList.toggle('hidden', !on);
+  $('btnCancelRequest').hidden = !on || !abortController;
+
+  if (on) {
+    if (!keepTimer || !loadingStartedAt) {
+      loadingStartedAt = Date.now();
+    }
+    loadingStateMeta.maxTimeoutSec = maxTimeoutSec || 360;
+    loadingStateMeta.phasesNote = phasesNote || '';
+    loadingStateMeta.savantWaitStartedAt = inSavantWait
+      ? (loadingStateMeta.savantWaitStartedAt || Date.now())
+      : 0;
+
+    const fillEl = $('loadingProgressFill');
+    if (fillEl && progressPct !== null) {
+      fillEl.style.width = `${Math.min(100, Math.max(4, progressPct))}%`;
+    }
+    updateLoadingTimerUi();
+    if (!loadingTimerId) {
+      loadingTimerId = setInterval(updateLoadingTimerUi, 250);
+    }
+  } else {
+    if (loadingTimerId) {
+      clearInterval(loadingTimerId);
+      loadingTimerId = null;
+    }
+    loadingStartedAt = 0;
+    loadingStateMeta = { maxTimeoutSec: 360, phasesNote: '', savantWaitStartedAt: 0 };
+    const subEl = $('loadingSub');
+    if (subEl) {
+      subEl.classList.add('hidden');
+      subEl.textContent = '';
+    }
+    const fillEl = $('loadingProgressFill');
+    if (fillEl) fillEl.style.width = '8%';
+  }
+
+  renderRunState();
+}
+
+function applyStreamStageToUi(evt, ac, batchPrefix = '') {
+  if (!evt) return;
+  const prefix = batchPrefix ? `${batchPrefix} · ` : '';
+  if (evt.stage === 'cloning') {
+    const ratio = evt.total > 0 ? (evt.current || 1) / evt.total : 0.2;
+    setLoading(
+      true,
+      prefix + t('loading.stageCloning', { current: fmt(evt.current || 1), total: fmt(evt.total || 1), repo: evt.repo || '' }),
+      ac,
+      { keepTimer: true, progressPct: 10 + ratio * 30 }
+    );
+  } else if (evt.stage === 'packing') {
+    const clonePart = evt.cloneMs > 0 ? ` · ${t('telemetry.timingBreakdown', { clone: (evt.cloneMs / 1000).toFixed(1), pack: '…', savant: '…', total: '…' })}` : '';
+    setLoading(
+      true,
+      prefix + t('loading.stagePacking', { projects: fmt(evt.projectsCount || 1) }),
+      ac,
+      { keepTimer: true, progressPct: 45, phasesNote: clonePart }
+    );
+  } else if (evt.stage === 'savant') {
+    const parts = [];
+    if (evt.cloneMs > 0) parts.push(`${(evt.cloneMs / 1000).toFixed(1)}s`);
+    if (evt.packMs >= 0) parts.push(`${(evt.packMs / 1000).toFixed(1)}s`);
+    const phaseNote = parts.length > 0 ? ` (${parts.join(' / ')})` : '';
+    setLoading(
+      true,
+      prefix + t('loading.stageSavant', { tokens: fmt(evt.estimatedTokens || 0), files: fmt(evt.totalFiles || 0) }),
+      ac,
+      { keepTimer: true, progressPct: 55, maxTimeoutSec: evt.timeoutSec || 360, phasesNote: phaseNote, inSavantWait: true }
+    );
+  } else if (evt.stage === 'streaming') {
+    const chars = (evt.contentChars || 0) + (evt.reasoningChars || 0);
+    const ttft = ((evt.ttftMs || 0) / 1000).toFixed(1);
+    const pct = 70 + 26 * (1 - Math.exp(-chars / 6000));
+    setLoading(
+      true,
+      prefix + t('loading.stageStreaming', { ttft, chars: fmt(chars) }),
+      ac,
+      { keepTimer: true, progressPct: pct, maxTimeoutSec: 360, phasesNote: loadingStateMeta.phasesNote }
+    );
+  } else if (evt.stage === 'retrying') {
+    loadingStateMeta.savantWaitStartedAt = Date.now();
+    setLoading(
+      true,
+      prefix + t('loading.stageRetrying', { tokens: fmt(evt.nextBudget || 0), attempt: fmt(evt.attempt || 2) }),
+      ac,
+      { keepTimer: true, progressPct: 55, inSavantWait: true }
+    );
+  }
+}
+
+function focusResults() {
+  if (window.matchMedia('(max-width: 1080px)').matches) {
+    $('results').scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
+  }
+}
+
+/** WAI-ARIA tabs: roving tabindex, arrows (direction aware), Home/End. */
+function setupTablist(list, onSelect) {
+  const tabs = () => Array.from(list.querySelectorAll('[role="tab"]'));
+
+  function select(tab, { focus = false } = {}) {
+    for (const el of tabs()) {
+      const active = el === tab;
+      el.setAttribute('aria-selected', String(active));
+      el.tabIndex = active ? 0 : -1;
+      const pane = $(el.dataset.pane);
+      if (pane) pane.hidden = !active;
+    }
+    if (focus) tab.focus();
+    onSelect?.(tab.dataset.pane);
+  }
+
+  list.addEventListener('click', (e) => {
+    const tab = e.target.closest('[role="tab"]');
+    if (tab) select(tab);
+  });
+
+  list.addEventListener('keydown', (e) => {
+    const all = tabs();
+    const idx = all.indexOf(document.activeElement);
+    if (idx < 0) return;
+    const rtl = document.documentElement.dir === 'rtl';
+    let next = null;
+    if (e.key === 'ArrowRight') next = all[(idx + (rtl ? -1 : 1) + all.length) % all.length];
+    else if (e.key === 'ArrowLeft') next = all[(idx + (rtl ? 1 : -1) + all.length) % all.length];
+    else if (e.key === 'Home') next = all[0];
+    else if (e.key === 'End') next = all[all.length - 1];
+    if (next) {
+      e.preventDefault();
+      select(next, { focus: true });
+    }
+  });
+
+  select(tabs()[0]);
+  return {
+    select,
+    tabs,
+    selectByPane: (paneId) => select(tabs().find((x) => x.dataset.pane === paneId)),
+    activePane: () => tabs().find((x) => x.getAttribute('aria-selected') === 'true')?.dataset.pane
+  };
+}
+
+let mainTabs;
+
+/* =========================================================================
+   Theme (default light; "auto" follows the device)
+   ========================================================================= */
+const THEME_KEY = 'ra-theme';
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
+function themeMode() {
+  try {
+    return localStorage.getItem(THEME_KEY) || 'light';
+  } catch {
+    return 'light';
+  }
+}
+
+function applyTheme(mode) {
+  const root = document.documentElement;
+  root.classList.add('theme-switching');
+  const dark = mode === 'dark' || (mode === 'auto' && darkQuery.matches);
+  root.dataset.theme = dark ? 'dark' : 'light';
+  root.dataset.themeMode = mode;
+  $('themeSelect').value = mode;
+  requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-switching')));
+}
+
+/* =========================================================================
+   Renderers (all text goes through t() so they re-render on language change)
+   ========================================================================= */
+function emptyState({ title = '', text = '', art = false }) {
+  const artSvg = art
+    ? `<div class="empty-art" aria-hidden="true"><svg viewBox="0 0 120 120" width="112" height="112" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="60" cy="60" r="52" stroke-dasharray="3 7" opacity=".5"/><circle cx="60" cy="24" r="8"/><circle cx="26" cy="84" r="8"/><circle cx="94" cy="84" r="8"/><circle cx="60" cy="62" r="11"/><path d="M60 32v19M33 79l19-11M87 79 69 68"/></svg></div>`
+    : '';
+  return `<div class="empty-state">${artSvg}${title ? `<h3>${esc(title)}</h3>` : ''}<p>${esc(text)}</p></div>`;
+}
+
+function renderStage() {
+  const hasKey = Boolean(state.health?.hasSubqKey);
+  const gate = $('stageApiGate');
+  const picker = $('stageSourcePicker');
+  const ghSetup = $('stageGithubSetup');
+  const ws = $('workspaceSection');
+
+  if (!hasKey && !state.exploreDemoMode) {
+    state.sourceMode = null;
+    state.githubSetupDone = false;
+    persistTabNavState();
+    gate.hidden = false;
+    picker.hidden = true;
+    ghSetup.hidden = true;
+    ws.hidden = true;
+    return;
+  }
+
+  if (!state.sourceMode) {
+    gate.hidden = true;
+    picker.hidden = false;
+    ghSetup.hidden = true;
+    ws.hidden = true;
+    return;
+  }
+
+  if (state.sourceMode === 'github' && !state.githubSetupDone) {
+    gate.hidden = true;
+    picker.hidden = true;
+    ghSetup.hidden = false;
+    ws.hidden = true;
+    const hasTok = Boolean(state.health?.hasGithubToken);
+    const hasCli = Boolean(state.health?.ghCliAvailable);
+    const statusBadge = $('ghSetupConnStatus');
+    const myBtn = $('btnGhFetchMyAccount');
+    const tokDetails = $('ghSetupTokenDetails');
+    const tokInput = $('ghSetupTokenInput');
+    if (hasTok || hasCli) {
+      const via = hasTok ? `Token ${state.health.githubTokenMasked || ''}`.trim() : 'gh CLI';
+      statusBadge.textContent = t('ghSetup.connectedVia', { via });
+      statusBadge.classList.remove('hidden');
+      myBtn.classList.remove('hidden');
+    } else {
+      statusBadge.classList.add('hidden');
+      myBtn.classList.add('hidden');
+    }
+    if (tokDetails) tokDetails.open = !hasTok;
+    if (tokInput) tokInput.placeholder = hasTok ? t('settings.keepSaved') : 'ghp_... / github_pat_...';
+    return;
+  }
+
+  gate.hidden = true;
+  picker.hidden = true;
+  ghSetup.hidden = true;
+  ws.hidden = false;
+
+  const isLocal = state.sourceMode === 'local';
+  $('activeSourceBadge').textContent = t(isLocal ? 'mode.activeLocal' : 'mode.activeGithub');
+  $('h-src').textContent = t(isLocal ? 'src.localTitle' : 'src.githubTitle');
+  $('btnReopenGhSetup').classList.toggle('hidden', isLocal);
+
+  $('paneLocal').hidden = !isLocal;
+  $('paneGithub').hidden = isLocal;
+  $('aiFilterChips').hidden = !isLocal;
+  $('projectChecklist').hidden = !isLocal;
+  $('ghRepoList').hidden = isLocal;
+  if (!isLocal) $('possibleDetails').hidden = true;
+}
+
+function selectSourceMode(mode) {
+  const autoEnterGithub = mode === 'github' && Boolean(state.health?.hasGithubToken);
+  state.sourceMode = mode;
+  state.githubSetupDone = autoEnterGithub;
+  persistTabNavState();
+  showError('');
+  if (state.previewTimer) clearTimeout(state.previewTimer);
+  state.previewAbort?.abort();
+  state.localProjects = [];
+  state.possibleProjects = [];
+  state.duplicateGroups = [];
+  state.githubRepos = [];
+  state.githubSummary = null;
+  state.selectedLocalPaths.clear();
+  state.selectedGithubRepos.clear();
+  state.lastScanInfo = null;
+  state.lastScanProgress = null;
+  state.batchPlan = null;
+  state.portfolioAnalysis = null;
+  state.xrayAnalysis = null;
+  state.xrayProjectName = '';
+  state.sessionId = null;
+  state.lastTelemetry = null;
+  state.lastTimings = null;
+  state.lastPackStats = null;
+  state.lastWarningAnalysis = null;
+  state.chatHistory = [];
+  state.mapGraph = null;
+  state.selectedNodeId = null;
+  $('ghSetupFeedback')?.classList.add('hidden');
+  renderScanProgress(null);
+  renderAll();
+  updatePackPreview();
+  if (autoEnterGithub) {
+    fetchGithubInventory({ explicitUsername: '', useGhCli: true, fromSetup: false });
+  }
+}
+
+function renderSavantBadge() {
+  const h = state.health;
+  $('savantStatusText').textContent =
+    t('header.savantBadge') + (h?.hasSubqKey ? ` (${h.subqKeyMasked})` : '');
+  $('keyStatusDot').classList.toggle('missing', !h?.hasSubqKey);
+  const stBadge = $('modalSubqStatus');
+  if (stBadge) {
+    if (h?.hasSubqKey) {
+      stBadge.textContent = t('settings.connectedBadge', { masked: h.subqKeyMasked || 'OK' });
+      stBadge.classList.remove('hidden');
+      $('modalSubqKey').placeholder = t('settings.keepSaved');
+    } else {
+      stBadge.classList.add('hidden');
+      $('modalSubqKey').placeholder = 'SUBQ_API_KEY';
+    }
+  }
+
+  const hasGhTok = Boolean(h?.hasGithubToken);
+  const hasGhCli = Boolean(h?.ghCliAvailable);
+  const ghVia = hasGhTok ? `Token ${h.githubTokenMasked || ''}`.trim() : hasGhCli ? 'gh CLI' : '';
+  const ghMaskedShort = hasGhTok ? (h.githubTokenMasked || 'OK') : hasGhCli ? 'gh CLI' : '';
+
+  const ghHeaderBadge = $('githubStatusBadge');
+  const ghHeaderText = $('githubStatusText');
+  if (ghHeaderBadge && ghHeaderText) {
+    if (hasGhTok || hasGhCli) {
+      ghHeaderText.textContent = `${t('header.githubBadge')} (${ghMaskedShort})`;
+      ghHeaderBadge.classList.remove('hidden');
+    } else {
+      ghHeaderBadge.classList.add('hidden');
+    }
+  }
+
+  const ghModalBadge = $('modalGithubStatus');
+  const ghModalInput = $('modalGithubToken');
+  if (ghModalBadge && ghModalInput) {
+    if (hasGhTok) {
+      ghModalBadge.textContent = t('settings.connectedBadge', { masked: h.githubTokenMasked || 'OK' });
+      ghModalBadge.classList.remove('hidden');
+      ghModalInput.placeholder = t('settings.keepSaved');
+    } else if (hasGhCli) {
+      ghModalBadge.textContent = t('settings.connectedBadge', { masked: 'gh CLI' });
+      ghModalBadge.classList.remove('hidden');
+      ghModalInput.placeholder = 'ghp_... / github_pat_...';
+    } else {
+      ghModalBadge.classList.add('hidden');
+      ghModalInput.placeholder = 'ghp_... / github_pat_...';
+    }
+  }
+
+  const pickerGh = $('pickerGithubStatus');
+  if (pickerGh) {
+    if (hasGhTok || hasGhCli) {
+      pickerGh.textContent = t('settings.connectedBadge', { masked: ghMaskedShort });
+      pickerGh.classList.remove('hidden');
+    } else {
+      pickerGh.classList.add('hidden');
+    }
+  }
+
+  const wsGh = $('wsGithubConnStatus');
+  if (wsGh) {
+    if (hasGhTok || hasGhCli) {
+      wsGh.textContent = t('ghSetup.connectedVia', { via: ghVia });
+      wsGh.classList.remove('hidden');
+    } else {
+      wsGh.classList.add('hidden');
+    }
+  }
+
+  renderStage();
+}
+
+const ROOT_KEYS = {
+  demo: 'root.demo',
+  antigravity: 'root.antigravity',
+  claude: 'root.claude',
+  github: 'root.github',
+  local: 'root.local',
+  desktop: 'root.desktop'
+};
+
+function renderSuggestedRoots() {
+  const container = $('suggestedRoots');
+  container.innerHTML = '';
+  for (const r of state.health?.suggestedRoots || []) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'root-pill';
+    const key = ROOT_KEYS[r.tag];
+    const label = key && t(key) !== key ? t(key) : r.label;
+    btn.textContent = `${label} (${fmt(r.candidateCount)})`;
+    btn.title = r.path;
+    btn.addEventListener('click', () => discoverLocal([r.path]));
+    container.appendChild(btn);
+  }
+}
+
+function renderScanSummary() {
+  const el = $('scanSummary');
+  const info = state.lastScanInfo;
+  if (!info) {
+    el.classList.add('hidden');
+    el.textContent = '';
+    return;
+  }
+  el.textContent = t('disc.scanSummary', {
+    drives: (info.drivesScanned || []).map((d) => `\u2066${d}\u2069`).join(', '),
+    sec: ((info.durationMs || 0) / 1000).toFixed(1),
+    confirmed: fmt(info.confirmedCount ?? 0),
+    possible: fmt(info.possibleCount ?? 0)
+  });
+  el.classList.remove('hidden');
+}
+
+function selectedTotal() {
+  if (state.sourceMode === 'github') return state.selectedGithubRepos.size;
+  return state.selectedLocalPaths.size;
+}
+
+function renderSelectedCount() {
+  const totalDiscovered =
+    state.sourceMode === 'github'
+      ? state.githubRepos.length
+      : state.localProjects.length + state.possibleProjects.length;
+  $('selectedCountBadge').textContent = t('disc.count', {
+    selected: fmt(selectedTotal()),
+    total: fmt(totalDiscovered)
+  });
+  renderRunState();
+  renderSteps();
+  renderTemplatesTab();
+}
+
+function getRunPortfolioLabelText() {
+  const n = selectedTotal();
+  if (n === 0) return t('run.portfolio');
+  const { selectedLocal, selectedGh } = getSelectedProjectObjects();
+  const activeItems = state.sourceMode === 'github' ? selectedGh : selectedLocal;
+  const estTokens = state.lastPackStats?.estimatedTokens || 0;
+  const batchCount =
+    estTokens > BATCH_BUDGET_TOKENS && activeItems.length > 1
+      ? buildSmartBatchesClient(activeItems, BATCH_BUDGET_TOKENS).batchCount
+      : 1;
+  return batchCount > 1
+    ? t('run.portfolioBatches', { n: fmt(n), batches: fmt(batchCount) })
+    : t('run.portfolioN', { n: fmt(n) });
+}
+
+function renderRunState() {
+  const n = selectedTotal();
+  const blocked = state.loading || n === 0;
+  $('btnRunPortfolio').disabled = blocked;
+  $('btnRunSingleXray').disabled = blocked;
+  $('runHint').hidden = n > 0;
+  const label = getRunPortfolioLabelText();
+  $('runPortfolioLabel').textContent = label;
+  const welcomeCta = $('portfolioCards')?.querySelector('.welcome-run-cta');
+  if (welcomeCta) {
+    welcomeCta.textContent = label;
+    welcomeCta.disabled = blocked;
+  }
+  renderXrayPicker();
+}
+
+function renderSteps() {
+  const hasSourceData =
+    state.sourceMode === 'github'
+      ? state.githubRepos.length > 0
+      : state.localProjects.length + state.possibleProjects.length > 0;
+  const marks = [
+    hasSourceData,
+    selectedTotal() > 0,
+    Boolean(state.lastTelemetry)
+  ];
+  marks.forEach((done, i) => {
+    const el = $(`stepNo${i + 1}`);
+    el.dataset.done = String(done);
+    el.textContent = done ? '✓' : String(i + 1);
+  });
+}
+
+function renderDrivePicker() {
+  const drives = state.health?.drives || [];
+  const row = $('drivePickerRow');
+  const list = $('drivePicker');
+  if (drives.length === 0) {
+    row.classList.add('hidden');
+    list.innerHTML = '';
+    return;
+  }
+  if (state.selectedDrives.size === 0) {
+    for (const d of drives) state.selectedDrives.add(d);
+  }
+  row.classList.remove('hidden');
+  list.innerHTML = '';
+  for (const d of drives) {
+    const lbl = document.createElement('label');
+    lbl.className = 'drive-check';
+    lbl.innerHTML = `<input type="checkbox" ${state.selectedDrives.has(d) ? 'checked' : ''} /><span dir="ltr">${esc(d)}</span>`;
+    const cb = lbl.querySelector('input');
+    cb.addEventListener('change', () => {
+      if (cb.checked) state.selectedDrives.add(d);
+      else state.selectedDrives.delete(d);
+    });
+    list.appendChild(lbl);
+  }
+}
+
+function renderScanProgress(prog) {
+  state.lastScanProgress = prog || null;
+  const panel = $('scanProgressPanel');
+  if (!prog) {
+    panel.classList.add('hidden');
+    return;
+  }
+  panel.classList.remove('hidden');
+  const isDone = prog.phase === 'done';
+  $('btnStopFullScan').hidden = isDone;
+  $('scanProgressTitle').textContent =
+    prog.phase === 'registries'
+      ? t('scan.registries')
+      : prog.stoppedEarly
+      ? t('scan.stopped')
+      : isDone
+      ? t('scan.title')
+      : t('scan.scanning');
+
+  const pills = $('scanDrivePills');
+  pills.innerHTML = '';
+  for (const d of prog.drives || []) {
+    const icon = d.status === 'done' ? '✓' : d.status === 'stopped' ? '⏸' : '⟳';
+    const sp = document.createElement('span');
+    sp.className = `drive-pill ${esc(d.status)}`;
+    sp.setAttribute('dir', 'ltr');
+    sp.textContent = `${d.drive} ${icon} ${fmt(d.dirsVisited)}`;
+    sp.title = d.currentPath || d.drive;
+    pills.appendChild(sp);
+  }
+
+  const curPath = prog.currentPath || '';
+  const pathEl = $('scanLivePath');
+  pathEl.textContent = curPath;
+  pathEl.title = curPath;
+  pathEl.hidden = !curPath;
+
+  $('scanLiveStats').textContent = t('scan.stats', {
+    dirs: fmt(prog.dirsVisitedTotal ?? 0),
+    confirmed: fmt(prog.confirmedCount ?? 0),
+    possible: fmt(prog.possibleCount ?? 0),
+    elapsed: ((prog.elapsedMs || 0) / 1000).toFixed(1),
+    max: Math.round((prog.maxDurationMs || 45_000) / 1000)
+  });
+}
+
+function formatShortDate(iso) {
+  if (!iso) return '';
+  try {
+    return new Intl.DateTimeFormat(currentIntlLocale(), { dateStyle: 'medium' }).format(new Date(iso));
+  } catch {
+    return String(iso).slice(0, 10);
+  }
+}
+
+function shortenPath(fullPath) {
+  if (!fullPath) return '';
+  const sep = fullPath.includes('\\') && !fullPath.startsWith('/') ? '\\' : '/';
+  const parts = fullPath.split(/[\\/]+/).filter(Boolean);
+  if (parts.length <= 3) return fullPath;
+  const lead = fullPath.startsWith('/') ? `/${parts[0]}` : parts[0];
+  return `${lead}${sep}…${sep}${parts.slice(-2).join(sep)}`;
+}
+
+async function openProjectFolder(dirPath) {
+  showError('');
+  try {
+    await apiPost('/api/open-folder', { path: dirPath });
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+function renderAiFilterChips() {
+  const counts = new Map();
+  let dupCount = 0;
+  for (const p of state.localProjects) {
+    for (const tool of p.aiTools || []) counts.set(tool, (counts.get(tool) || 0) + 1);
+    if (p.duplicateInfo || p.similarGithubRepo) dupCount += 1;
+  }
+
+  const container = $('aiFilterChips');
+  container.innerHTML = '';
+  const make = (value, label) => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'chip';
+    chip.textContent = label;
+    chip.setAttribute('aria-pressed', String(state.aiFilter === value));
+    chip.addEventListener('click', () => {
+      state.aiFilter = value;
+      renderAiFilterChips();
+      renderProjectChecklist();
+    });
+    container.appendChild(chip);
+  };
+  if (state.localProjects.length === 0) {
+    $('btnAuditDuplicates').classList.add('hidden');
+    $('btnSelectNewestOnly').classList.add('hidden');
+    return;
+  }
+  make('ALL', `${t('disc.all')} (${fmt(state.localProjects.length)})`);
+  if (dupCount > 0) {
+    make('DUPLICATES', t('disc.duplicatesChip', { n: fmt(dupCount) }));
+  }
+  for (const [tool, n] of counts) make(tool, `${tool} (${fmt(n)})`);
+
+  $('btnAuditDuplicates').classList.toggle('hidden', dupCount === 0);
+  $('btnSelectNewestOnly').classList.toggle('hidden', dupCount === 0);
+}
+
+function filteredLocalProjects() {
+  if (state.aiFilter === 'ALL') return state.localProjects;
+  if (state.aiFilter === 'DUPLICATES') {
+    return state.localProjects.filter((p) => p.duplicateInfo || p.similarGithubRepo);
+  }
+  return state.localProjects.filter((p) => (p.aiTools || []).includes(state.aiFilter));
+}
+
+function buildProjectCheckboxItem(p) {
+  const row = document.createElement('div');
+  row.className = 'project-item';
+  row.title = p.path;
+  const ghBadge = p.isGithubLinked
+    ? `<span class="gh-pill">${esc(t('disc.githubLinked'))}</span>`
+    : `<span class="local-pill">${esc(t('disc.localOnly'))}</span>`;
+
+  const pTypeKey = `projType.${p.projectType || 'library'}`;
+  const pTypeLabel = t(pTypeKey) !== pTypeKey ? t(pTypeKey) : (p.projectType || 'library');
+  const typeBadge = p.projectType ? `<span class="type-pill">${esc(pTypeLabel)}</span>` : '';
+
+  const svcs = Array.isArray(p.onlineServices) ? p.onlineServices : [];
+  const svcBadges = svcs
+    .slice(0, 4)
+    .map((s) => `<span class="service-pill" dir="ltr">${esc(s)}</span>`)
+    .join('') + (svcs.length > 4 ? `<span class="badge">+${fmt(svcs.length - 4)}</span>` : '');
+
+  let dupBadge = '';
+  if (p.duplicateInfo) {
+    const reasonKey = `dup.reason.${p.duplicateInfo.reason || 'similar_structure'}`;
+    const reasonLabel = t(reasonKey) !== reasonKey ? t(reasonKey) : '';
+    const titleParts = [reasonLabel, p.duplicateInfo.matchedGithubRepo].filter(Boolean);
+    const titleAttr = titleParts.length ? ` title="${esc(titleParts.join(' · '))}"` : '';
+    if (p.duplicateInfo.role === 'newest') {
+      const labelText = reasonLabel ? `${t('disc.newestCopy')} · ${reasonLabel}` : t('disc.newestCopy');
+      dupBadge = `<span class="dup-newest"${titleAttr}>${esc(labelText)}</span>`;
+    } else {
+      const msg = p.duplicateInfo.daysBehind > 0
+        ? t('disc.olderDupDays', { name: p.duplicateInfo.newestName, days: fmt(p.duplicateInfo.daysBehind) })
+        : t('disc.olderDup', { name: p.duplicateInfo.newestName });
+      const labelText = reasonLabel ? `${msg} · ${reasonLabel}` : msg;
+      dupBadge = `<span class="dup-older"${titleAttr}>${esc(labelText)}</span>`;
+    }
+  }
+  const simGhBadge = p.similarGithubRepo
+    ? `<span class="dup-gh-match">${esc(t('disc.matchesGithub', { repo: p.similarGithubRepo.fullName }))}</span>`
+    : '';
+  const dateStr = formatShortDate(p.latestActivityDate);
+
+  const showSplitBtn = (p.estimatedTokens || 0) >= 500_000;
+  const cbId = `proj-cb-${Math.random().toString(36).slice(2, 9)}`;
+
+  row.innerHTML = `
+    <input id="${cbId}" type="checkbox" ${state.selectedLocalPaths.has(p.path) ? 'checked' : ''} />
+    <div class="project-item-body">
+      <label for="${cbId}" class="project-item-title" style="cursor:pointer"><span>${esc(p.name)}</span><span class="badge badge-mono">${esc(t('gauge.tokens', { n: fmt(p.estimatedTokens || 0) }))}</span></label>
+      ${p.localDescription ? `<span class="local-desc">${esc(p.localDescription)}</span>` : ''}
+      <div class="project-path-row">
+        <span style="display:inline-flex;align-items:center;gap:6px;flex:1;min-width:0;flex-wrap:wrap">
+          <span class="project-path-text" title="${esc(p.path)}">${esc(shortenPath(p.path))}</span>
+          ${dateStr ? `<span>· ${esc(t('disc.updatedAt', { date: dateStr }))}</span>` : ''}
+        </span>
+        <span style="display:inline-flex;gap:5px;flex-shrink:0">
+          ${showSplitBtn ? `<button type="button" class="btn-split-folders">${esc(t('split.btn'))}</button>` : ''}
+          <button type="button" class="btn-open-folder" aria-label="${esc(t('disc.openFolderAria', { name: p.name }))}"><span aria-hidden="true">📁</span> ${esc(t('disc.openFolder'))}</button>
+        </span>
+      </div>
+      <div class="project-item-meta">
+        ${typeBadge}
+        ${ghBadge}
+        ${svcBadges}
+        ${dupBadge}
+        ${simGhBadge}
+        ${(p.aiTools || []).map((x) => `<span class="tool-tag">${esc(x)}</span>`).join('')}
+        ${p.techStack?.length ? `<span dir="ltr">${esc(p.techStack.join(', '))}</span>` : ''}
+        ${p.branch ? `<span dir="ltr">git:${esc(p.branch)}${p.dirtyCount ? ` (${fmt(p.dirtyCount)}*)` : ''}</span>` : ''}
+      </div>
+    </div>`;
+  const cb = row.querySelector('input');
+  cb.addEventListener('change', async () => {
+    if (cb.checked) state.selectedLocalPaths.add(p.path);
+    else state.selectedLocalPaths.delete(p.path);
+    renderSelectedCount();
+    await updatePackPreview();
+  });
+  row.querySelector('.btn-split-folders')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openBreakdownModal(p.path);
+  });
+  const openBtn = row.querySelector('.btn-open-folder');
+  openBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openProjectFolder(p.path);
+  });
+  return row;
+}
+
+function renderProjectChecklist() {
+  const list = $('projectChecklist');
+  renderSelectedCount();
+  const items = filteredLocalProjects();
+  if (items.length === 0) {
+    list.innerHTML = `<div class="empty-mini">${esc(t('disc.none'))}</div>`;
+  } else {
+    list.innerHTML = '';
+    for (const p of items) {
+      list.appendChild(buildProjectCheckboxItem(p));
+    }
+  }
+  renderPossibleChecklist();
+}
+
+function renderPossibleChecklist() {
+  const details = $('possibleDetails');
+  const summary = $('possibleSummary');
+  const list = $('possibleChecklist');
+  if (state.possibleProjects.length === 0) {
+    details.hidden = true;
+    list.innerHTML = '';
+    return;
+  }
+  details.hidden = false;
+  summary.textContent = t('disc.possibleTitle', { n: fmt(state.possibleProjects.length) });
+  list.innerHTML = '';
+  for (const p of state.possibleProjects) {
+    list.appendChild(buildProjectCheckboxItem(p));
+  }
+}
+
+const BATCH_BUDGET_TOKENS = 3_500_000;
+const SAVANT_MAX_TOKENS = 4_194_304;
+
+function getSelectedProjectObjects() {
+  const byPath = new Map();
+  for (const p of state.localProjects) byPath.set(p.path, p);
+  for (const p of state.possibleProjects) byPath.set(p.path, p);
+  const selectedLocal = [];
+  for (const pPath of state.selectedLocalPaths) {
+    const obj = byPath.get(pPath);
+    if (obj) selectedLocal.push(obj);
+  }
+  const ghByName = new Map(state.githubRepos.map((r) => [r.fullName, r]));
+  const selectedGh = [];
+  for (const fullName of state.selectedGithubRepos) {
+    const r = ghByName.get(fullName);
+    if (r) {
+      selectedGh.push({
+        ...r,
+        estimatedTokens: Math.max(500, Number(r.estimatedTokens) || 1500),
+        projectType: r.language || 'github'
+      });
+    } else {
+      selectedGh.push({ fullName, name: fullName, estimatedTokens: 1500, projectType: 'github' });
+    }
+  }
+  return { selectedLocal, selectedGh };
+}
+
+function buildSmartBatchesClient(projects = [], budgetTokens = BATCH_BUDGET_TOKENS) {
+  const valid = projects.filter(Boolean);
+  const totalTokens = valid.reduce((acc, p) => acc + Math.max(1, Number(p.estimatedTokens) || 1), 0);
+  if (valid.length === 0) {
+    return { totalTokens: 0, needsSplit: false, batchCount: 0, batches: [] };
+  }
+
+  const dupBuckets = new Map();
+  const singles = [];
+  for (const p of valid) {
+    const gid = p.duplicateInfo?.groupId;
+    if (gid) {
+      if (!dupBuckets.has(gid)) dupBuckets.set(gid, []);
+      dupBuckets.get(gid).push(p);
+    } else {
+      singles.push(p);
+    }
+  }
+
+  const clusters = [];
+  for (const group of dupBuckets.values()) {
+    const sorted = [...group].sort((a, b) => {
+      if (a.duplicateInfo?.role === 'newest' && b.duplicateInfo?.role !== 'newest') return -1;
+      if (b.duplicateInfo?.role === 'newest' && a.duplicateInfo?.role !== 'newest') return 1;
+      return (Date.parse(b.latestActivityDate || '') || 0) - (Date.parse(a.latestActivityDate || '') || 0);
+    });
+    const sum = sorted.reduce((acc, p) => acc + Math.max(1, Number(p.estimatedTokens) || 1), 0);
+    if (sum <= budgetTokens) {
+      clusters.push({ tokens: sum, primaryType: sorted[0]?.projectType || 'library', projects: sorted });
+    } else {
+      let cur = [];
+      let curTok = 0;
+      for (const p of sorted) {
+        const pt = Math.max(1, Number(p.estimatedTokens) || 1);
+        if (cur.length > 0 && curTok + pt > budgetTokens) {
+          clusters.push({ tokens: curTok, primaryType: cur[0]?.projectType || 'library', projects: cur });
+          cur = [];
+          curTok = 0;
+        }
+        cur.push(p);
+        curTok += pt;
+      }
+      if (cur.length > 0) {
+        clusters.push({ tokens: curTok, primaryType: cur[0]?.projectType || 'library', projects: cur });
+      }
+    }
+  }
+
+  for (const p of singles) {
+    clusters.push({
+      tokens: Math.max(1, Number(p.estimatedTokens) || 1),
+      primaryType: p.projectType || 'library',
+      projects: [p]
+    });
+  }
+
+  clusters.sort((a, b) => b.tokens - a.tokens);
+  const bins = [];
+  for (const cl of clusters) {
+    if (cl.tokens > budgetTokens && cl.projects.length === 1) {
+      bins.push({ totalTokens: cl.tokens, trimmedNotice: true, types: new Set([cl.primaryType]), projects: [...cl.projects] });
+      continue;
+    }
+    let bestIdx = -1;
+    let bestScore = -Infinity;
+    for (let i = 0; i < bins.length; i += 1) {
+      const bin = bins[i];
+      if (bin.trimmedNotice) continue;
+      if (bin.totalTokens + cl.tokens <= budgetTokens) {
+        const score = (bin.types.has(cl.primaryType) ? 1 : 0) * 1_000_000 - i;
+        if (score > bestScore) {
+          bestScore = score;
+          bestIdx = i;
+        }
+      }
+    }
+    if (bestIdx === -1) {
+      bins.push({ totalTokens: cl.tokens, trimmedNotice: false, types: new Set([cl.primaryType]), projects: [...cl.projects] });
+    } else {
+      bins[bestIdx].totalTokens += cl.tokens;
+      bins[bestIdx].types.add(cl.primaryType);
+      bins[bestIdx].projects.push(...cl.projects);
+    }
+  }
+
+  const batches = bins.map((b, i) => ({
+    index: i + 1,
+    totalTokens: b.totalTokens,
+    pctOfWindow: Number(((b.totalTokens / SAVANT_MAX_TOKENS) * 100).toFixed(2)),
+    projectCount: b.projects.length,
+    trimmedNotice: b.trimmedNotice,
+    projects: b.projects
+  }));
+
+  return {
+    totalTokens,
+    needsSplit: totalTokens > budgetTokens && valid.length > 1,
+    batchCount: batches.length,
+    batches
+  };
+}
+
+function computeInstantPackStats() {
+  if (state.sourceMode === 'github') {
+    const { selectedGh } = getSelectedProjectObjects();
+    let estimatedTokens = 0;
+    for (const r of selectedGh) {
+      estimatedTokens += Math.max(500, Number(r.estimatedTokens) || 1500);
+    }
+    const pctOfWindow = Number(((estimatedTokens / SAVANT_MAX_TOKENS) * 100).toFixed(2));
+    return {
+      totalFiles: 0,
+      totalChars: estimatedTokens * 4,
+      estimatedTokens,
+      maxContextTokens: SAVANT_MAX_TOKENS,
+      pctOfWindow,
+      perProjectStats: [],
+      redactedFilesCount: state.lastPackStats?.redactedFilesCount || 0,
+      redactedPatternsCount: state.lastPackStats?.redactedPatternsCount || 0,
+      truncatedFilesCount: 0,
+      skippedLargeFilesCount: 0,
+      unclonedGithubCount: selectedGh.length
+    };
+  }
+  const { selectedLocal } = getSelectedProjectObjects();
+  let estimatedTokens = 0;
+  let totalFiles = 0;
+  for (const p of selectedLocal) {
+    estimatedTokens += Math.max(1, Number(p.estimatedTokens) || 0);
+    totalFiles += Number(p.fileCount) || 0;
+  }
+  const pctOfWindow = Number(((estimatedTokens / SAVANT_MAX_TOKENS) * 100).toFixed(2));
+  return {
+    totalFiles,
+    totalChars: estimatedTokens * 4,
+    estimatedTokens,
+    maxContextTokens: SAVANT_MAX_TOKENS,
+    pctOfWindow,
+    perProjectStats: [],
+    redactedFilesCount: state.lastPackStats?.redactedFilesCount || 0,
+    redactedPatternsCount: state.lastPackStats?.redactedPatternsCount || 0,
+    truncatedFilesCount: 0,
+    skippedLargeFilesCount: 0,
+    unclonedGithubCount: 0
+  };
+}
+
+function renderBatchBannerAndPlan() {
+  const { selectedLocal, selectedGh } = getSelectedProjectObjects();
+  const isGithub = state.sourceMode === 'github';
+  const activeItems = isGithub ? selectedGh : selectedLocal;
+  const tokens = state.lastPackStats?.estimatedTokens || 0;
+  const planPreview = buildSmartBatchesClient(activeItems, BATCH_BUDGET_TOKENS);
+
+  const banner = $('batchBanner');
+  if (tokens > BATCH_BUDGET_TOKENS && activeItems.length > 1) {
+    banner.classList.remove('hidden');
+    $('batchBannerText').textContent = t('batch.overLimit', {
+      tokens: fmt(tokens),
+      count: fmt(planPreview.batchCount)
+    });
+    const hasDups = !isGithub && state.localProjects.some((p) => p.duplicateInfo?.role === 'older_duplicate');
+    $('btnBatchNewestOnly').hidden = isGithub || !hasDups;
+  } else {
+    banner.classList.add('hidden');
+  }
+
+  const panel = $('batchPlanPanel');
+  const list = $('batchPlanList');
+  if (!state.batchPlan || !state.batchPlan.batches?.length) {
+    panel.classList.add('hidden');
+    list.innerHTML = '';
+    return;
+  }
+
+  panel.classList.remove('hidden');
+  $('batchPlanTitle').textContent = t('batch.planTitle', { n: fmt(state.batchPlan.batches.length) });
+  list.innerHTML = '';
+  for (const batch of state.batchPlan.batches) {
+    const row = document.createElement('div');
+    row.className = 'batch-item';
+    const previewNames = batch.projects.slice(0, 3).map((p) => p.name || p.fullName).join(', ') + (batch.projects.length > 3 ? ` +${fmt(batch.projects.length - 3)}` : '');
+    row.innerHTML = `
+      <div class="batch-item-info">
+        <strong>${esc(t('batch.itemLabel', { i: fmt(batch.index), projects: fmt(batch.projectCount), tokens: fmt(batch.totalTokens), pct: fmt(batch.pctOfWindow) }))}</strong>
+        <span class="hint" style="margin:0">${esc(previewNames)}${batch.trimmedNotice ? ` · ${esc(t('batch.trimmed'))}` : ''}</span>
+      </div>
+      <div class="batch-item-actions">
+        <button type="button" class="btn btn-outline btn-sm btn-select-batch">${esc(t('batch.selectBatch'))}</button>
+        <button type="button" class="btn btn-secondary btn-sm btn-run-batch">${esc(t('batch.runBatch'))}</button>
+      </div>`;
+    row.querySelector('.btn-select-batch').addEventListener('click', () => {
+      if (isGithub) {
+        state.selectedGithubRepos = new Set(batch.projects.map((p) => p.fullName || p.name));
+        renderGithubList();
+        renderSelectedCount();
+        updatePackPreview();
+      } else {
+        state.selectedLocalPaths = new Set(batch.projects.map((p) => p.path));
+        renderProjectChecklist();
+        updatePackPreview();
+      }
+    });
+    row.querySelector('.btn-run-batch').addEventListener('click', () => {
+      if (isGithub) {
+        const repos = batch.projects.map((p) => p.fullName || p.name);
+        state.selectedGithubRepos = new Set(repos);
+        renderGithubList();
+        renderSelectedCount();
+        updatePackPreview();
+        runPortfolioBrain({ overrideProjectPaths: [], overrideGithubRepos: repos, keepBatchPanel: true });
+      } else {
+        const paths = batch.projects.map((p) => p.path);
+        state.selectedLocalPaths = new Set(paths);
+        renderProjectChecklist();
+        updatePackPreview();
+        runPortfolioBrain({ overrideProjectPaths: paths, overrideGithubRepos: [], keepBatchPanel: true });
+      }
+    });
+    list.appendChild(row);
+  }
+}
+
+function autoSplitSelection() {
+  const { selectedLocal, selectedGh } = getSelectedProjectObjects();
+  const activeItems = state.sourceMode === 'github' ? selectedGh : selectedLocal;
+  state.batchPlan = buildSmartBatchesClient(activeItems, BATCH_BUDGET_TOKENS);
+  renderBatchBannerAndPlan();
+}
+
+function selectNewestCopiesOnly() {
+  state.batchPlan = null;
+  const keepPaths = new Set();
+  for (const p of state.localProjects) {
+    if (p.duplicateInfo?.role !== 'older_duplicate') keepPaths.add(p.path);
+  }
+  for (const p of state.possibleProjects) keepPaths.add(p.path);
+  state.selectedLocalPaths = keepPaths;
+  renderProjectChecklist();
+  renderPortfolioBoard();
+  updatePackPreview();
+}
+
+function renderGauge() {
+  const s = state.lastPackStats;
+  const tokens = s?.estimatedTokens || 0;
+  const pct = s?.pctOfWindow || 0;
+  const uncloned = s?.unclonedGithubCount || 0;
+  const isGhEstimate = state.sourceMode === 'github' && uncloned > 0 && (s?.totalFiles || 0) === 0;
+  $('packTokensBadge').textContent = t('gauge.tokens', {
+    n: (isGhEstimate && tokens > 0 ? '~' : '') + fmt(tokens)
+  });
+  $('gaugeFill').style.width = `${Math.min(100, Math.max(tokens > 0 ? 2 : 0, pct))}%`;
+  $('gaugeTrack').setAttribute('aria-valuenow', String(Math.round(pct)));
+  $('gaugeTrack').setAttribute('aria-valuetext', `${pct}%`);
+  $('gaugePctText').textContent = isGhEstimate
+    ? t('gauge.pctGh', {
+        pct: fmt(pct),
+        max: fmt(4194304),
+        repos: fmt(uncloned)
+      })
+    : t('gauge.pct', {
+        pct: fmt(pct),
+        max: fmt(4194304),
+        files: fmt(s?.totalFiles || 0)
+      }) + (uncloned > 0 ? t('gauge.unclonedGh', { n: fmt(uncloned) }) : '');
+  $('redactionBadge').textContent = t('gauge.redacted', {
+    n: fmt((s?.redactedFilesCount || 0) + (s?.redactedPatternsCount || 0))
+  });
+  renderBatchBannerAndPlan();
+  renderRunState();
+  renderSteps();
+}
+
+async function updatePackPreview() {
+  // Instant 0ms local update from discovered project stats in memory
+  state.lastPackStats = computeInstantPackStats();
+  renderGauge();
+
+  if (state.previewTimer) clearTimeout(state.previewTimer);
+  if (state.previewAbort) {
+    state.previewAbort.abort();
+    state.previewAbort = null;
+  }
+
+  // Only fetch exact secret-redaction count in background when <= 10 local projects selected
+  if (state.selectedLocalPaths.size === 0 || state.selectedLocalPaths.size > 10) return;
+
+  state.previewTimer = setTimeout(async () => {
+    const ac = new AbortController();
+    state.previewAbort = ac;
+    try {
+      const stats = await apiPost(
+        '/api/pack/preview',
+        {
+          projectPaths: Array.from(state.selectedLocalPaths),
+          githubRepos: Array.from(state.selectedGithubRepos)
+        },
+        { signal: ac.signal }
+      );
+      if (state.previewAbort === ac) {
+        state.lastPackStats = stats;
+        renderGauge();
+      }
+    } catch {
+      /* preview is best-effort */
+    }
+  }, 350);
+}
+
+function renderGithubList() {
+  const sum = state.githubSummary;
+  const sumEl = $('ghSummary');
+  if (sum) {
+    sumEl.classList.remove('hidden');
+    sumEl.textContent = t('gh.summary', {
+      total: fmt(sum.totalGithub ?? 0),
+      pub: fmt(sum.publicCount ?? 0),
+      priv: fmt(sum.privateCount ?? 0),
+      arch: fmt(sum.archivedCount ?? 0),
+      synced: fmt(sum.syncedCount ?? 0),
+      ghonly: fmt(sum.githubOnlyCount ?? 0)
+    });
+  } else {
+    sumEl.classList.add('hidden');
+    sumEl.textContent = '';
+  }
+  const list = $('ghRepoList');
+  if (state.githubRepos.length === 0) {
+    list.innerHTML = `<div class="empty-mini">${esc(t('disc.ghNone'))}</div>`;
+    return;
+  }
+  list.innerHTML = '';
+  for (const r of state.githubRepos) {
+    const estTokens = Math.max(500, Number(r.estimatedTokens) || 1500);
+    const shortDesc = r.description ? String(r.description).slice(0, 120) : '';
+    const sizeText = r.sizeKb ? ` · ${fmt(r.sizeKb)} KB` : '';
+    const item = document.createElement('label');
+    item.className = 'project-item';
+    item.innerHTML = `
+      <input type="checkbox" ${state.selectedGithubRepos.has(r.fullName) ? 'checked' : ''} />
+      <span class="project-item-body">
+        <span class="project-item-title">
+          <span dir="ltr">${esc(r.fullName)}</span>
+          <span class="badge">${esc(t('gauge.tokens', { n: '~' + fmt(estTokens) }))}</span>
+          <span class="badge">${esc(t(r.visibility === 'private' ? 'gh.private' : 'gh.public'))}</span>
+        </span>
+        ${shortDesc ? `<span class="local-desc">${esc(shortDesc)}</span>` : ''}
+        <span class="project-item-meta"><span class="tool-tag">${esc(t('gh.sync.' + r.syncState))}</span><span>${esc(r.language)}${esc(sizeText)}</span></span>
+      </span>`;
+    const cb = item.querySelector('input');
+    cb.addEventListener('change', async () => {
+      if (cb.checked) state.selectedGithubRepos.add(r.fullName);
+      else state.selectedGithubRepos.delete(r.fullName);
+      renderSelectedCount();
+      await updatePackPreview();
+    });
+    list.appendChild(item);
+  }
+  renderXrayPicker();
+}
+
+function renderExportBar() {
+  const bar = $('exportResultsBar');
+  if (!bar) return;
+  const hasResults = Boolean(state.portfolioAnalysis || state.xrayAnalysis);
+  bar.classList.toggle('hidden', !hasResults);
+  if (!hasResults) {
+    const fb = $('exportFeedback');
+    if (fb) {
+      fb.classList.add('hidden');
+      fb.textContent = '';
+    }
+  }
+}
+
+function renderXrayPicker() {
+  const bar = $('xrayPickerBar');
+  const sel = $('xrayProjectSelect');
+  const btn = $('btnTabRunXray');
+  if (!bar || !sel || !btn) return;
+
+  const isGh = state.sourceMode === 'github';
+  const items = isGh
+    ? state.githubRepos.map((r) => ({ value: r.fullName, label: r.fullName, selected: state.selectedGithubRepos.has(r.fullName) }))
+    : [...state.localProjects, ...state.possibleProjects].map((p) => ({
+        value: p.path,
+        label: p.name,
+        selected: state.selectedLocalPaths.has(p.path)
+      }));
+
+  if (items.length === 0) {
+    bar.classList.add('hidden');
+    sel.innerHTML = '';
+    return;
+  }
+
+  const prev = sel.value;
+  bar.classList.remove('hidden');
+  sel.innerHTML = items.map((it) => `<option value="${esc(it.value)}">${esc(it.label)}</option>`).join('');
+
+  if (prev && items.some((it) => it.value === prev)) {
+    sel.value = prev;
+  } else if (state.xrayProjectName && items.some((it) => it.label === state.xrayProjectName || it.value === state.xrayProjectName)) {
+    const match = items.find((it) => it.label === state.xrayProjectName || it.value === state.xrayProjectName);
+    if (match) sel.value = match.value;
+  } else {
+    const firstSel = items.find((it) => it.selected);
+    sel.value = (firstSel || items[0]).value;
+  }
+  btn.disabled = state.loading;
+}
+
+function renderCachedLensBar() {
+  const bar = $('cachedLensBar');
+  if (!state.sessionId) {
+    bar.classList.add('hidden');
+    bar.innerHTML = '';
+    return;
+  }
+  bar.classList.remove('hidden');
+  bar.innerHTML = `<span class="cached-lens-label">${esc(t('lens.cachedHint'))}</span>`;
+  for (const lens of ['catalog', 'templates', 'audit', 'launch']) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pill-filter';
+    btn.textContent = t(`lens.${lens}`);
+    btn.setAttribute('aria-pressed', String(state.activeLens === lens));
+    btn.addEventListener('click', () => runCachedLensAnalysis(lens));
+    bar.appendChild(btn);
+  }
+}
+
+async function copySonnetHandoffPrompt(spec, btnEl = null) {
+  const promptLines = [
+    `# Reusable Template: ${spec.name || spec.sourceProject}`,
+    `Use this extracted component cleanly in the new project without reading the full source repo.`,
+    spec.category ? `- Category: ${spec.category}` : '',
+    spec.summary || spec.concept ? `- Purpose: ${spec.summary || spec.concept}` : '',
+    spec.onlineServices?.length ? `- Online Services: ${spec.onlineServices.join(', ')}` : '',
+    spec.dependencies?.length ? `- Install Dependencies: ${spec.dependencies.join(', ')}` : '',
+    spec.envVars?.length ? `- Required Env Vars (names only): ${spec.envVars.join(', ')}` : '',
+    spec.files?.length ? `- Files:\n${spec.files.map((f) => `  - files/${f}`).join('\n')}` : '',
+    spec.integrationNotes ? `- Integration Notes: ${spec.integrationNotes}` : ''
+  ].filter(Boolean).join('\n');
+
+  try {
+    await navigator.clipboard.writeText(promptLines);
+    if (btnEl) {
+      const orig = btnEl.textContent;
+      btnEl.textContent = t('tpl.copied');
+      setTimeout(() => { btnEl.textContent = orig; }, 2200);
+    }
+    state.templateToast = t('tpl.copied');
+    renderTemplatesTab();
+  } catch {
+    showError(promptLines);
+  }
+}
+
+async function exportTemplateAction(spec) {
+  showError('');
+  try {
+    const res = await apiPost('/api/templates/export', spec);
+    state.templateToast = t('tpl.exportedToast', {
+      files: fmt(res.filesCopied ?? 0),
+      redacted: fmt(res.redactedCount ?? 0),
+      dir: res.exportDir
+    });
+    renderTemplatesTab();
+    mainTabs.selectByPane('tab-templates');
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+function renderTemplatesTab() {
+  const container = $('templatesContainer');
+  if (!container) return;
+  container.innerHTML = '';
+
+  if (state.templateToast) {
+    const toast = document.createElement('div');
+    toast.className = 'toast-msg';
+    toast.textContent = state.templateToast;
+    container.appendChild(toast);
+  }
+
+  const systems = state.portfolioAnalysis?.reusableSystems || [];
+  if (systems.length > 0) {
+    const hdr = document.createElement('h3');
+    hdr.className = 'dup-section-title';
+    hdr.textContent = t('tpl.sectionSystems');
+    container.appendChild(hdr);
+
+    const grid = document.createElement('div');
+    grid.className = 'cards-grid';
+    for (const sys of systems) {
+      const matchedLocal = [...state.localProjects, ...state.possibleProjects].find(
+        (lp) => (sys.sourcePath && lp.path === sys.sourcePath) || lp.name === sys.sourceProject
+      );
+      // Only allow exporting from verified local paths discovered in this session (prevents indirect prompt injection)
+      const exportPath = matchedLocal?.path || '';
+      const card = document.createElement('article');
+      card.className = 'result-card';
+      card.innerHTML = `
+        <div class="result-card-head">
+          <h3>${esc(sys.name)}</h3>
+          <span class="type-pill">${esc(sys.category || 'module')}</span>
+        </div>
+        <div class="project-item-meta">
+          <span class="tool-tag">${esc(sys.sourceProject || '')}</span>
+          ${sys.files?.length ? `<span class="badge">${esc(t('tpl.filesCount', { n: fmt(sys.files.length) }))}</span>` : ''}
+        </div>
+        <p class="card-text">${esc(sys.summary || '')}</p>
+        ${sys.dependencies?.length ? `<div><div class="card-sub">${esc(t('tpl.deps'))}</div><div class="project-item-meta">${sys.dependencies.map((d) => `<span class="badge badge-mono">${esc(d)}</span>`).join('')}</div></div>` : ''}
+        ${sys.envVars?.length ? `<div><div class="card-sub">${esc(t('tpl.envVars'))}</div><div class="project-item-meta">${sys.envVars.map((v) => `<span class="service-pill" dir="ltr">${esc(v)}</span>`).join('')}</div></div>` : ''}
+        ${sys.files?.length ? `<ul class="mini-list">${sys.files.slice(0, 8).map((f) => `<li dir="ltr"><code>${esc(f)}</code></li>`).join('')}</ul>` : ''}
+        ${sys.integrationNotes ? `<div class="hint" style="margin:0">${esc(sys.integrationNotes)}</div>` : ''}
+        <div class="template-actions">
+          ${exportPath ? `<button type="button" class="btn btn-primary btn-sm btn-export-sys">${esc(t('tpl.exportBtn'))}</button>` : ''}
+          <button type="button" class="btn btn-outline btn-sm btn-copy-sys">${esc(t('tpl.copySonnet'))}</button>
+        </div>`;
+      card.querySelector('.btn-export-sys')?.addEventListener('click', () =>
+        exportTemplateAction({
+          name: sys.name,
+          category: sys.category,
+          summary: sys.summary,
+          sourceProject: sys.sourceProject,
+          sourcePath: exportPath,
+          files: sys.files || [],
+          dependencies: sys.dependencies || [],
+          envVars: sys.envVars || [],
+          integrationNotes: sys.integrationNotes || ''
+        })
+      );
+      card.querySelector('.btn-copy-sys').addEventListener('click', (e) => copySonnetHandoffPrompt(sys, e.currentTarget));
+      grid.appendChild(card);
+    }
+    container.appendChild(grid);
+  } else {
+    const emptyWrap = document.createElement('div');
+    emptyWrap.innerHTML = emptyState({ text: t('tpl.empty') });
+    container.appendChild(emptyWrap);
+  }
+
+  // Zero-token local export shelf for any selected projects
+  const { selectedLocal } = getSelectedProjectObjects();
+  if (selectedLocal.length > 0) {
+    const localHdr = document.createElement('div');
+    localHdr.innerHTML = `<h3 class="dup-section-title">${esc(t('tpl.localReadyTitle'))}</h3><p class="hint" style="margin:4px 0 0">${esc(t('tpl.localReadyDesc'))}</p>`;
+    container.appendChild(localHdr);
+
+    const localGrid = document.createElement('div');
+    localGrid.className = 'cards-grid';
+    for (const lp of selectedLocal.slice(0, 12)) {
+      const pTypeKey = `projType.${lp.projectType || 'library'}`;
+      const pTypeLabel = t(pTypeKey) !== pTypeKey ? t(pTypeKey) : (lp.projectType || 'library');
+      const card = document.createElement('article');
+      card.className = 'result-card';
+      card.innerHTML = `
+        <div class="result-card-head">
+          <h3>${esc(lp.name)}</h3>
+          <span class="type-pill">${esc(pTypeLabel)}</span>
+        </div>
+        ${lp.localDescription ? `<p class="card-text">${esc(lp.localDescription)}</p>` : ''}
+        <div class="project-item-meta">
+          ${(lp.onlineServices || []).slice(0, 4).map((s) => `<span class="service-pill" dir="ltr">${esc(s)}</span>`).join('')}
+        </div>
+        <div class="template-actions">
+          <button type="button" class="btn btn-secondary btn-sm btn-export-local">${esc(t('tpl.exportBtn'))}</button>
+          <button type="button" class="btn btn-outline btn-sm btn-copy-local">${esc(t('tpl.copySonnet'))}</button>
+        </div>`;
+      const spec = {
+        name: lp.name,
+        category: lp.projectType || 'module',
+        summary: lp.localDescription || '',
+        sourceProject: lp.name,
+        sourcePath: lp.path,
+        techStack: lp.techStack || [],
+        onlineServices: lp.onlineServices || []
+      };
+      card.querySelector('.btn-export-local').addEventListener('click', () => exportTemplateAction(spec));
+      card.querySelector('.btn-copy-local').addEventListener('click', (e) => copySonnetHandoffPrompt(spec, e.currentTarget));
+      localGrid.appendChild(card);
+    }
+    container.appendChild(localGrid);
+  }
+}
+
+function renderTelemetry() {
+  const tm = state.lastTelemetry;
+  const strip = $('telemetryStrip');
+  if (!tm) {
+    strip.classList.add('hidden');
+    renderCachedLensBar();
+    return;
+  }
+  const redacted = (state.lastPackStats?.redactedFilesCount || 0) + (state.lastPackStats?.redactedPatternsCount || 0);
+  const tim = state.lastTimings;
+  const timingHtml = tim
+    ? tim.cloneMs > 0
+      ? esc(
+          t('telemetry.timingBreakdown', {
+            clone: (tim.cloneMs / 1000).toFixed(1),
+            pack: (tim.packMs / 1000).toFixed(1),
+            savant: (tim.savantMs / 1000).toFixed(1),
+            total: (tim.totalMs / 1000).toFixed(1)
+          })
+        )
+      : esc(
+          t('telemetry.timingLocal', {
+            pack: (tim.packMs / 1000).toFixed(1),
+            savant: (tim.savantMs / 1000).toFixed(1),
+            total: (tim.totalMs / 1000).toFixed(1)
+          })
+        )
+    : `<span dir="ltr">${(tm.durationMs / 1000).toFixed(1)}s</span>`;
+  strip.classList.remove('hidden');
+  strip.innerHTML = `
+    <span><strong dir="ltr">${esc(tm.model)}</strong></span>
+    <span>${esc(t('telemetry.prompt'))}: <strong>${esc(t('telemetry.tokens', { n: fmt(tm.promptTokens) }))}</strong></span>
+    <span>${esc(t('telemetry.cached'))}: <strong>${esc(t('telemetry.tokens', { n: fmt(tm.cachedTokens) }))}</strong></span>
+    <span>${esc(t('telemetry.output'))}: <strong>${esc(t('telemetry.tokens', { n: fmt(tm.completionTokens) }))}</strong></span>
+    <span><strong>${timingHtml}</strong></span>
+    <span>${esc(t('telemetry.cost'))}: <strong dir="ltr">$${esc(tm.costUsd)}</strong> — ${esc(t('telemetry.cheaper', { x: tm.savingsMultiplier, y: tm.sonnetEquivalentUsd }))}</span>
+    <span>${esc(t('telemetry.redacted'))}: <strong>${fmt(redacted)}</strong></span>`;
+  renderCachedLensBar();
+}
+
+const STATUSES = ['all', 'ready', 'incomplete', 'dead', 'archived'];
+
+function renderBoardFilter() {
+  const bar = $('boardFilterBar');
+  bar.innerHTML = '';
+  for (const s of STATUSES) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pill-filter';
+    b.textContent = s === 'all' ? t('filter.all') : t('status.' + s);
+    b.setAttribute('aria-pressed', String(state.statusFilter === s));
+    b.addEventListener('click', () => {
+      state.statusFilter = s;
+      renderPortfolioBoard();
+    });
+    bar.appendChild(b);
+  }
+}
+
+function renderPortfolioBoard() {
+  const a = state.portfolioAnalysis;
+  const grid = $('portfolioCards');
+  const isGithubMode = state.sourceMode === 'github';
+  const hasProjects = isGithubMode
+    ? state.githubRepos.length > 0
+    : state.localProjects.length + state.possibleProjects.length > 0;
+  if (!a) {
+    for (const id of ['kpiTotal', 'kpiReady', 'kpiIncomplete', 'kpiDead', 'kpiScore']) $(id).textContent = '—';
+    $('portfolioSummaryBox').classList.add('hidden');
+    $('boardFilterBar').classList.add('hidden');
+    renderTelemetry();
+    grid.innerHTML = emptyState({ title: t('welcome.title'), text: hasProjects ? t('welcome.next') : t('welcome.desc'), art: true });
+    if (!hasProjects || selectedTotal() > 0) {
+      const cta = document.createElement('button');
+      cta.type = 'button';
+      cta.className = hasProjects ? 'btn btn-primary btn-lg welcome-run-cta' : 'btn btn-primary btn-lg';
+      cta.textContent = hasProjects
+        ? getRunPortfolioLabelText()
+        : t(isGithubMode ? 'src.fetch' : 'src.loadDemo');
+      cta.addEventListener('click', () =>
+        hasProjects ? runPortfolioBrain() : isGithubMode ? fetchGithubInventory() : $('btnLoadDemo').click()
+      );
+      grid.querySelector('.empty-state')?.appendChild(cta);
+    }
+    return;
+  }
+
+  const projects = a.projects || [];
+  $('kpiTotal').textContent = fmt(projects.length);
+  $('kpiReady').textContent = fmt(projects.filter((p) => p.status === 'ready').length);
+  $('kpiIncomplete').textContent = fmt(projects.filter((p) => p.status === 'incomplete').length);
+  $('kpiDead').textContent = fmt(projects.filter((p) => p.status === 'dead' || p.status === 'archived').length);
+  $('kpiScore').textContent = `${fmt(a.portfolioScore ?? 0)}/100`;
+
+  const sum = $('portfolioSummaryBox');
+  sum.classList.remove('hidden');
+  sum.textContent = a.summary || '';
+
+  $('boardFilterBar').classList.remove('hidden');
+  renderBoardFilter();
+  renderTelemetry();
+
+  const filtered = state.statusFilter === 'all' ? projects : projects.filter((p) => p.status === state.statusFilter);
+  grid.innerHTML = '';
+  for (const p of filtered) {
+    const pct = Math.max(0, Math.min(100, Number(p.readinessPct) || 0));
+    const status = ['ready', 'incomplete', 'dead', 'archived'].includes(p.status) ? p.status : 'incomplete';
+    const local = [...state.localProjects, ...state.possibleProjects].find((lp) => lp.name === p.name);
+    const ghMatch = !local ? state.githubRepos.find((gr) => gr.name === p.name || gr.fullName === p.name) : null;
+    const canXray = Boolean(local || ghMatch);
+
+    const pTypeVal = p.projectType || local?.projectType || 'library';
+    const pTypeKey = `projType.${pTypeVal}`;
+    const pTypeLabel = t(pTypeKey) !== pTypeKey ? t(pTypeKey) : pTypeVal;
+    const platforms = p.targetPlatforms?.length ? p.targetPlatforms : (local?.targetPlatforms || []);
+    const services = p.onlineServices?.length ? p.onlineServices : (local?.onlineServices || []);
+    const prioKey = `priority.${p.priorityBucket || ''}`;
+    const prioBadge = p.priorityBucket && t(prioKey) !== prioKey
+      ? `<span class="priority-pill priority-${esc(p.priorityBucket)}">${esc(t(prioKey))}</span>`
+      : '';
+    const conceptText = p.concept || p.summary || local?.localDescription || '';
+
+    const card = document.createElement('article');
+    card.className = 'result-card';
+    card.innerHTML = `
+      <div class="result-card-head">
+        <h3>${esc(p.name)}</h3>
+        <span class="status-badge status-${status}">${esc(t('status.' + status))} · ${fmt(pct)}%</span>
+      </div>
+      <div class="project-item-meta">
+        <span class="type-pill">${esc(pTypeLabel)}</span>
+        ${prioBadge}
+        ${services.map((s) => `<span class="service-pill" dir="ltr">${esc(s)}</span>`).join('')}
+        ${(p.aiTools || []).map((x) => `<span class="tool-tag">${esc(x)}</span>`).join('')}
+      </div>
+      <div class="progress-track" role="img" aria-label="${esc(t('card.readiness'))} ${pct}%"><div class="progress-fill" style="width:${pct}%"></div></div>
+      ${platforms.length ? `<div class="hint" style="margin:0"><strong>${esc(t('card.platforms'))}:</strong> <span dir="ltr">${esc(platforms.join(', '))}</span></div>` : ''}
+      ${conceptText ? `<p class="card-text">${esc(conceptText)}</p>` : ''}
+      ${p.realFeatures?.length ? `<div><div class="card-sub">${esc(t('card.realFeatures'))}</div><ul class="mini-list">${p.realFeatures.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+      ${p.mockOrMissing?.length ? `<div><div class="card-sub">${esc(t('card.mockMissing'))}</div><ul class="mini-list">${p.mockOrMissing.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+      ${p.blockers?.length ? `<div><div class="card-sub">${esc(t('card.blockers'))}</div><ul class="mini-list">${p.blockers.map((b) => `<li>${esc(b)}</li>`).join('')}</ul></div>` : ''}
+      ${p.nextSteps?.length ? `<div><div class="card-sub">${esc(t('card.next'))}</div><ul class="mini-list">${p.nextSteps.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
+      ${p.salvageableAssets?.length ? `<div><div class="card-sub">${esc(t('card.salvage'))}</div><div class="project-item-meta">${p.salvageableAssets.map((x) => `<span class="badge">${esc(x)}</span>`).join('')}</div></div>` : ''}
+      <div class="template-actions">
+        ${canXray ? `<button class="btn btn-secondary btn-sm btn-card-xray" type="button">${esc(t('card.xray'))}</button>` : ''}
+        ${local ? `<button class="btn btn-outline btn-sm btn-card-export" type="button">${esc(t('card.exportTemplate'))}</button>` : ''}
+      </div>`;
+    card.querySelector('.btn-card-xray')?.addEventListener('click', () => {
+      if (local) runSingleXray(local.path);
+      else if (ghMatch) runSingleXray('', ghMatch.fullName);
+    });
+    card.querySelector('.btn-card-export')?.addEventListener('click', () => {
+      if (!local) return;
+      exportTemplateAction({
+        name: p.name,
+        category: pTypeVal,
+        summary: conceptText,
+        sourceProject: local.name,
+        sourcePath: local.path,
+        techStack: local.techStack || [],
+        onlineServices: services
+      });
+    });
+    grid.appendChild(card);
+  }
+}
+
+function renderCrossRepo() {
+  const dupSection = $('dupGroupsSection');
+  const dupGroups = state.portfolioAnalysis?.duplicateGroups || [];
+  if (dupGroups.length > 0) {
+    dupSection.classList.remove('hidden');
+    dupSection.innerHTML = `<h3 class="dup-section-title">${esc(t('dup.sectionTitle'))}</h3><div class="cards-grid" id="dupGroupsGrid"></div>`;
+    const dGrid = $('dupGroupsGrid');
+    for (const grp of dupGroups) {
+      const card = document.createElement('article');
+      card.className = 'result-card';
+      card.innerHTML = `
+        <div class="result-card-head">
+          <h3>${esc(grp.groupTitle)}</h3>
+          <span class="dup-newest">${esc(grp.canonicalProject)}</span>
+        </div>
+        <p class="card-text">${esc(grp.canonicalReason || '')}</p>
+        <div class="btn-stack grp-copies"></div>`;
+      const copiesWrap = card.querySelector('.grp-copies');
+      for (const copy of grp.copies || []) {
+        const verifiedCopy = [...state.localProjects, ...state.possibleProjects].find(
+          (lp) => lp.path === copy.path || lp.name === copy.name
+        );
+        const safeCopyPath = verifiedCopy?.path || '';
+        const vKey = `dup.verdict.${copy.verdict}`;
+        const vLabel = t(vKey) !== vKey ? t(vKey) : copy.verdict;
+        const vCls =
+          copy.verdict === 'keep_primary'
+            ? 'status-ready'
+            : copy.verdict === 'safe_to_delete'
+            ? 'status-dead'
+            : 'status-incomplete';
+        const row = document.createElement('div');
+        row.className = 'dup-copy-row';
+        row.innerHTML = `
+          <div class="dup-copy-head">
+            <strong>${esc(copy.name)}</strong>
+            <span class="status-badge ${vCls}">${esc(vLabel)}</span>
+          </div>
+          ${safeCopyPath ? `<div class="project-path-row"><span class="project-path-text" title="${esc(safeCopyPath)}">${esc(shortenPath(safeCopyPath))}</span><button type="button" class="btn-open-folder" aria-label="${esc(t('disc.openFolderAria', { name: copy.name }))}"><span aria-hidden="true">📁</span> ${esc(t('disc.openFolder'))}</button></div>` : ''}
+          <div class="hint" style="margin:0">${esc(copy.comparisonNote || '')}</div>
+          ${copy.uniqueCodeToRescue?.length ? `<div class="card-sub" style="font-size:0.8rem">${esc(t('dup.rescue'))}</div><ul class="mini-list">${copy.uniqueCodeToRescue.map((u) => `<li>${esc(u)}</li>`).join('')}</ul>` : ''}`;
+        if (safeCopyPath) {
+          row.querySelector('.btn-open-folder')?.addEventListener('click', () => openProjectFolder(safeCopyPath));
+        }
+        copiesWrap.appendChild(row);
+      }
+      dGrid.appendChild(card);
+    }
+  } else {
+    dupSection.classList.add('hidden');
+    dupSection.innerHTML = '';
+  }
+
+  const box = $('crossRepoContainer');
+  const patterns = state.portfolioAnalysis?.crossRepoPatterns || [];
+  if (patterns.length === 0 && dupGroups.length === 0) {
+    box.innerHTML = emptyState({ text: t('empty.cross') });
+    return;
+  }
+  box.innerHTML = '';
+  for (const item of patterns) {
+    const sev = ['critical', 'high', 'medium', 'info'].includes(item.severity) ? item.severity : 'medium';
+    const card = document.createElement('article');
+    card.className = 'result-card';
+    card.innerHTML = `
+      <div class="result-card-head">
+        <h3>${esc(item.title)}</h3>
+        <span class="status-badge sev-${sev}">${esc(t('ptype.' + item.type) === 'ptype.' + item.type ? item.type : t('ptype.' + item.type))} · ${esc(t('sev.' + sev))}</span>
+      </div>
+      <div class="project-item-meta">${(item.involvedProjects || []).map((n) => `<span class="tool-tag">${esc(n)}</span>`).join('')}</div>
+      <p class="card-text">${esc(item.recommendation)}</p>
+      ${item.fileRefs?.length ? `<div class="project-item-meta">${item.fileRefs.map((f) => `<span class="badge badge-mono">${esc(f)}</span>`).join('')}</div>` : ''}`;
+    box.appendChild(card);
+  }
+}
+
+/* ---------- Architecture map (accessible SVG with arrowheads & curved same-column paths) ---------- */
+function renderMapLabel() {
+  $('mapModeLabel').textContent = t(state.mapLabel.key, state.mapLabel.vars);
+}
+
+function renderInspectorHint() {
+  $('nodeInspector').innerHTML = `<h3>${esc(t('map.inspector'))}</h3><p class="hint">${esc(t('map.inspectorHint'))}</p>`;
+}
+
+function renderArchitectureMap() {
+  renderMapLabel();
+  const graph = state.mapGraph;
+  const stage = $('svgStage');
+  const nodes = graph?.nodes || [];
+  const edges = graph?.edges || [];
+  $('mapTextAlt').hidden = nodes.length === 0;
+
+  if (nodes.length === 0) {
+    stage.innerHTML = emptyState({ text: t('empty.map') });
+    renderInspectorHint();
+    return;
+  }
+
+  const groups = new Map();
+  for (const n of nodes) {
+    const key = n.layer || n.kind || 'default';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(n);
+  }
+  const keys = Array.from(groups.keys());
+  const colW = 290, rowH = 104, padX = 64, padY = 48;
+  const maxRows = Math.max(...Array.from(groups.values()).map((g) => g.length), 1);
+  const width = Math.max(820, keys.length * colW + padX * 2);
+  const height = Math.max(440, maxRows * rowH + padY * 2);
+
+  const pos = new Map();
+  const nodeWidths = new Map();
+  keys.forEach((k, c) =>
+    groups.get(k).forEach((n, r) => {
+      const lbl = String(n.label || n.id);
+      const w = Math.min(220, Math.max(150, lbl.length * 8 + 32));
+      nodeWidths.set(n.id, w);
+      pos.set(n.id, { x: padX + c * colW + 110, y: padY + r * rowH + 28, col: c });
+    })
+  );
+
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (name, attrs = {}) => {
+    const node = document.createElementNS(NS, name);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+    return node;
+  };
+
+  const svg = el('svg', {
+    width: width * state.mapZoom,
+    height: height * state.mapZoom,
+    viewBox: `0 0 ${width} ${height}`,
+    class: state.mapZoom === 1 ? 'fit-stage' : '',
+    role: 'group',
+    'aria-label': t(state.mapLabel.key, state.mapLabel.vars)
+  });
+
+  // Arrowhead markers
+  const defs = el('defs');
+  const makeMarker = (id, cls) => {
+    const m = el('marker', {
+      id,
+      viewBox: '0 0 10 10',
+      refX: '9',
+      refY: '5',
+      markerWidth: '6',
+      markerHeight: '6',
+      orient: 'auto-start-reverse'
+    });
+    m.appendChild(el('path', { d: 'M 0 1 L 10 5 L 0 9 z', fill: cls === 'bad' ? 'var(--dead-fg)' : 'var(--edge)' }));
+    return m;
+  };
+  defs.appendChild(makeMarker('arrow-ok', 'ok'));
+  defs.appendChild(makeMarker('arrow-bad', 'bad'));
+  svg.appendChild(defs);
+
+  for (const e of edges) {
+    const a = pos.get(e.from), b = pos.get(e.to);
+    if (!a || !b) continue;
+    const bad = e.kind === 'mismatch';
+    const wa = (nodeWidths.get(e.from) || 160) / 2;
+    const wb = (nodeWidths.get(e.to) || 160) / 2;
+    let d;
+    let labelX = (a.x + b.x) / 2;
+    let labelY = (a.y + b.y) / 2 - 6;
+
+    if (a.col === b.col) {
+      // Same-column connection: curve smoothly to the side so it doesn't cross middle nodes
+      const dir = a.y < b.y ? 1 : -1;
+      const curveOffset = Math.max(70, Math.abs(b.y - a.y) * 0.35) * dir;
+      const sx = a.x + wa * dir;
+      const ex = b.x + wb * dir;
+      const cx = a.x + wa * dir + curveOffset;
+      const cy = (a.y + b.y) / 2;
+      d = `M ${sx} ${a.y} Q ${cx} ${cy} ${ex} ${b.y}`;
+      labelX = (sx + 2 * cx + ex) / 4;
+      labelY = cy - 4;
+    } else {
+      const sign = b.x > a.x ? 1 : -1;
+      const sx = a.x + wa * sign;
+      const ex = b.x - wb * sign;
+      const mx = (sx + ex) / 2;
+      d = `M ${sx} ${a.y} C ${mx} ${a.y}, ${mx} ${b.y}, ${ex} ${b.y}`;
+      labelX = mx;
+      labelY = (a.y + b.y) / 2 - 6;
+    }
+
+    svg.appendChild(
+      el('path', {
+        d,
+        class: bad ? 'edge edge-bad' : 'edge',
+        'marker-end': `url(#${bad ? 'arrow-bad' : 'arrow-ok'})`,
+        'aria-hidden': 'true'
+      })
+    );
+
+    if (e.label && (edges.length <= 12 || bad)) {
+      const tx = el('text', {
+        x: labelX,
+        y: labelY,
+        'text-anchor': 'middle',
+        class: bad ? 'edge-label bad' : 'edge-label',
+        'aria-hidden': 'true'
+      });
+      tx.textContent = String(e.label).slice(0, 28);
+      svg.appendChild(tx);
+    }
+  }
+
+  const statusClass = (n) =>
+    n.kind === 'ai_tool' || n.status === 'tool'
+      ? 's-tool'
+      : ['ready', 'incomplete', 'dead', 'archived'].includes(n.status)
+      ? `s-${n.status}`
+      : '';
+
+  for (const n of nodes) {
+    const p = pos.get(n.id);
+    if (!p) continue;
+    const w = nodeWidths.get(n.id) || 176;
+    const lblText = String(n.label || n.id);
+    const g = el('g', {
+      class: `node-g ${statusClass(n)}`,
+      tabindex: 0,
+      role: 'button',
+      'aria-label': t('map.nodeAria', { label: lblText, kind: n.kind || n.layer || '' })
+    });
+    const title = el('title');
+    title.textContent = lblText;
+    g.appendChild(title);
+    g.appendChild(el('rect', { x: p.x - w / 2, y: p.y - 24, width: w, height: 48, rx: 10, class: 'node-rect' }));
+    const label = el('text', { x: p.x, y: p.y + 5, 'text-anchor': 'middle', class: 'node-text' });
+    label.textContent = lblText.length > 26 ? `${lblText.slice(0, 24)}…` : lblText;
+    g.appendChild(label);
+    g.addEventListener('click', () => inspectNode(n));
+    g.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        inspectNode(n);
+      }
+    });
+    svg.appendChild(g);
+  }
+  stage.innerHTML = '';
+  stage.appendChild(svg);
+
+  $('mapTextList').innerHTML = edges
+    .map((e) => `<li><span dir="ltr">${esc(e.from)} → ${esc(e.to)}</span>${e.label ? ` (${esc(e.label)})` : ''}</li>`)
+    .join('');
+
+  const selected = nodes.find((n) => n.id === state.selectedNodeId);
+  if (selected) inspectNode(selected);
+  else renderInspectorHint();
+}
+
+function inspectNode(node) {
+  state.selectedNodeId = node.id;
+  const edges = state.mapGraph?.edges || [];
+  const connected = edges.filter((e) => e.from === node.id || e.to === node.id);
+  $('nodeInspector').innerHTML = `
+    <h3>${esc(node.label || node.id)}</h3>
+    <div class="project-item-meta">
+      ${node.kind ? `<span class="tool-tag">${esc(node.kind)}</span>` : ''}
+      ${node.layer ? `<span class="tool-tag">${esc(node.layer)}</span>` : ''}
+      ${node.status ? `<span class="badge">${esc(node.status)}</span>` : ''}
+      ${node.file ? `<span class="badge badge-mono">${esc(node.file)}</span>` : ''}
+    </div>
+    <p class="card-text" style="margin-block:10px">${esc(node.detail || node.role || '')}</p>
+    <div class="card-sub">${esc(t('map.connections', { n: fmt(connected.length) }))}</div>
+    <ul class="mini-list">${connected.map((c) => `<li><span dir="ltr">${esc(c.from)} → ${esc(c.to)}</span>${c.label || c.kind ? ` (${esc(c.label || c.kind)})` : ''}</li>`).join('')}</ul>`;
+}
+
+/* ---------- Findings ---------- */
+const SEVERITIES = ['all', 'critical', 'high', 'medium', 'info'];
+
+function renderFindings() {
+  renderXrayPicker();
+  const a = state.xrayAnalysis;
+  const list = $('findingsContainer');
+  const hdr = $('xrayHeader');
+  const bar = $('findingsFilterBar');
+  const check = $('shipChecklistBox');
+
+  if (!a) {
+    hdr.classList.add('hidden');
+    bar.classList.add('hidden');
+    check.classList.add('hidden');
+    list.innerHTML = emptyState({ text: t('empty.findings') });
+    return;
+  }
+
+  hdr.classList.remove('hidden');
+  hdr.innerHTML = `<div class="summary-box">
+    <div class="result-card-head" style="margin-block-end:8px">
+      <h3>${esc(state.xrayProjectName)} — ${esc(a.readinessVerdict || '')}</h3>
+      <span class="badge">${esc(t('xray.health', { n: fmt(a.healthScore ?? 0) }))}</span>
+    </div>
+    <div>${esc(a.summary || '')}</div></div>`;
+
+  bar.classList.remove('hidden');
+  bar.innerHTML = '';
+  for (const sev of SEVERITIES) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pill-filter';
+    b.textContent = t('sev.' + sev);
+    b.setAttribute('aria-pressed', String(state.severityFilter === sev));
+    b.addEventListener('click', () => {
+      state.severityFilter = sev;
+      renderFindings();
+    });
+    bar.appendChild(b);
+  }
+
+  const findings = (a.findings || []).filter((f) => state.severityFilter === 'all' || f.severity === state.severityFilter);
+  list.innerHTML = '';
+  if (findings.length === 0) {
+    list.innerHTML = `<div class="empty-mini">${esc(t('xray.none'))}</div>`;
+  }
+  for (const f of findings) {
+    const sev = ['critical', 'high', 'medium', 'info'].includes(f.severity) ? f.severity : 'info';
+    const card = document.createElement('article');
+    card.className = 'finding-card';
+    card.innerHTML = `
+      <div class="finding-head">
+        <h3>${esc(f.title)}</h3>
+        <div class="finding-tags">
+          <span class="status-badge sev-${sev}">${esc(t('sev.' + sev))}</span>
+          ${f.project ? `<span class="tool-tag">${esc(f.project)}</span>` : ''}
+          <span class="badge">${esc(t('cat.' + f.category) === 'cat.' + f.category ? f.category : t('cat.' + f.category))}</span>
+          <span class="badge badge-mono">${esc(f.file)}:${esc(f.line ?? 1)}</span>
+        </div>
+      </div>
+      <p class="card-text" style="margin-block:8px">${esc(f.impact || '')}</p>
+      ${f.evidence ? `<div class="code-snippet">${esc(f.evidence)}</div>` : ''}
+      ${f.fix ? `<div class="card-sub" style="margin-block-start:10px">${esc(t('xray.fix'))}</div><div class="code-snippet">${esc(f.fix)}</div>` : ''}`;
+    list.appendChild(card);
+  }
+
+  if (a.shipChecklist?.length) {
+    check.classList.remove('hidden');
+    check.innerHTML = `<div class="summary-box" style="margin-block-start:14px"><div class="card-sub">${esc(t('xray.checklist'))}</div><ul class="mini-list">${a.shipChecklist.map((c) => `<li>${esc(c)}</li>`).join('')}</ul></div>`;
+  } else {
+    check.classList.add('hidden');
+  }
+}
+
+/* ---------- Chat ---------- */
+function renderQuickPrompts() {
+  const box = $('quickPrompts');
+  box.innerHTML = '';
+  for (const key of ['chat.q1', 'chat.q2', 'chat.q3']) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'root-pill';
+    b.textContent = t(key);
+    b.addEventListener('click', () => {
+      $('chatInput').value = t(key);
+      $('chatInput').focus();
+    });
+    box.appendChild(b);
+  }
+}
+
+function renderChatEmpty() {
+  if (state.chatHistory.length === 0) $('chatMessages').innerHTML = emptyState({ text: t('empty.chat') });
+}
+
+/* =========================================================================
+   Re-render everything
+   ========================================================================= */
+function renderAll() {
+  renderSavantBadge();
+  renderSuggestedRoots();
+  renderDrivePicker();
+  renderScanSummary();
+  if (state.lastScanProgress) renderScanProgress(state.lastScanProgress);
+  renderAiFilterChips();
+  renderProjectChecklist();
+  renderGithubList();
+  renderGauge();
+  renderWarnings();
+  renderTelemetry();
+  renderExportBar();
+  renderPortfolioBoard();
+  renderCrossRepo();
+  renderArchitectureMap();
+  renderFindings();
+  renderTemplatesTab();
+  renderQuickPrompts();
+  renderChatEmpty();
+  if (state.loading) $('loadingText').textContent = t('loading.default');
+}
+
+/* =========================================================================
+   Export Reports (Markdown / JSON / Save to reports/ folder)
+   ========================================================================= */
+function buildExportJsonPayload() {
+  return {
+    exportedAt: new Date().toISOString(),
+    sourceMode: state.sourceMode,
+    activeLens: state.activeLens,
+    telemetry: state.lastTelemetry,
+    timings: state.lastTimings,
+    packStats: state.lastPackStats,
+    portfolioAnalysis: state.portfolioAnalysis,
+    xrayProjectName: state.xrayProjectName,
+    xrayAnalysis: state.xrayAnalysis
+  };
+}
+
+function buildExportMarkdown() {
+  const lines = [`# RepoAtlas Report (${new Date().toISOString().slice(0, 19).replace('T', ' ')})`, ''];
+  const tm = state.lastTelemetry;
+  const tim = state.lastTimings;
+  if (tm) {
+    lines.push('## SubQ Savant 1.4 Telemetry');
+    lines.push(`- **Model**: \`${tm.model}\``);
+    lines.push(`- **Prompt Tokens**: ${tm.promptTokens} (Cached: ${tm.cachedTokens}) | **Output**: ${tm.completionTokens}`);
+    lines.push(`- **Cost**: $${tm.costUsd} (${tm.savingsMultiplier}x cheaper than Sonnet-class ~$${tm.sonnetEquivalentUsd})`);
+    if (tim) {
+      lines.push(`- **Timings**: Clone ${(tim.cloneMs / 1000).toFixed(1)}s | Pack ${(tim.packMs / 1000).toFixed(1)}s | Savant ${(tim.savantMs / 1000).toFixed(1)}s | Total ${(tim.totalMs / 1000).toFixed(1)}s`);
+    }
+    lines.push('');
+  }
+
+  const pa = state.portfolioAnalysis;
+  if (pa) {
+    lines.push('## Portfolio Analysis');
+    if (pa.portfolioScore !== undefined) lines.push(`- **Portfolio Score**: ${pa.portfolioScore}/100`);
+    if (pa.summary) lines.push('', pa.summary);
+    lines.push('');
+
+    if (Array.isArray(pa.projects) && pa.projects.length > 0) {
+      lines.push(`### Projects (${pa.projects.length})`);
+      for (const p of pa.projects) {
+        lines.push(`#### ${p.name} — ${p.status} (${p.readinessPct ?? 0}%)`);
+        if (p.projectType) lines.push(`- **Type**: ${p.projectType} | **Priority**: ${p.priorityBucket || '-'}`);
+        if (p.targetPlatforms?.length) lines.push(`- **Platforms**: ${p.targetPlatforms.join(', ')}`);
+        if (p.onlineServices?.length) lines.push(`- **Online Services**: ${p.onlineServices.join(', ')}`);
+        if (p.concept) lines.push(`- **Concept**: ${p.concept}`);
+        if (p.summary) lines.push(`- **Summary**: ${p.summary}`);
+        if (p.realFeatures?.length) lines.push(`- **Real Features**: ${p.realFeatures.join(' | ')}`);
+        if (p.mockOrMissing?.length) lines.push(`- **Mock / Missing**: ${p.mockOrMissing.join(' | ')}`);
+        if (p.blockers?.length) lines.push(`- **Blockers**: ${p.blockers.join(' | ')}`);
+        if (p.nextSteps?.length) lines.push(`- **Next Steps**: ${p.nextSteps.join(' | ')}`);
+        if (p.salvageableAssets?.length) lines.push(`- **Salvageable Assets**: ${p.salvageableAssets.join(' | ')}`);
+        lines.push('');
+      }
+    }
+
+    if (Array.isArray(pa.crossRepoPatterns) && pa.crossRepoPatterns.length > 0) {
+      lines.push(`### Cross-Repo Insights (${pa.crossRepoPatterns.length})`);
+      for (const c of pa.crossRepoPatterns) {
+        const projs = c.involvedProjects || c.projects || [];
+        const refs = Array.isArray(c.fileRefs) && c.fileRefs.length ? ` [${c.fileRefs.join(', ')}]` : '';
+        const detailText = c.detail || c.summary || '';
+        lines.push(`- **[${String(c.severity || 'info').toUpperCase()}] ${c.title}** (${projs.join(', ')})${refs}: ${detailText}${c.recommendation ? ` -> ${c.recommendation}` : ''}`);
+      }
+      lines.push('');
+    }
+
+    if (Array.isArray(pa.reusableSystems) && pa.reusableSystems.length > 0) {
+      lines.push(`### Reusable Systems (${pa.reusableSystems.length})`);
+      for (const r of pa.reusableSystems) {
+        lines.push(`- **${r.name}** [${r.category || 'module'}] from \`${r.sourceProject || ''}\`: ${r.summary || ''}`);
+      }
+      lines.push('');
+    }
+  }
+
+  const xa = state.xrayAnalysis;
+  if (xa) {
+    lines.push(`## Deep Audit — ${state.xrayProjectName || 'Analysis'}`);
+    if (xa.healthScore !== undefined) lines.push(`- **Health Score**: ${xa.healthScore}/100 (${xa.readinessVerdict || ''})`);
+    if (xa.summary) lines.push('', xa.summary, '');
+    if (Array.isArray(xa.findings) && xa.findings.length > 0) {
+      lines.push(`### Findings (${xa.findings.length})`);
+      for (const f of xa.findings) {
+        const projPrefix = f.project ? `[${f.project}] ` : '';
+        lines.push(`- **[${String(f.severity || 'info').toUpperCase()}] ${projPrefix}${f.title}** (\`${f.file || ''}:${f.line ?? 1}\`, ${f.category || ''})`);
+        if (f.impact) lines.push(`  - Impact: ${f.impact}`);
+        if (f.fix) lines.push(`  - Fix: ${f.fix}`);
+      }
+      lines.push('');
+    }
+    if (Array.isArray(xa.shipChecklist) && xa.shipChecklist.length > 0) {
+      lines.push('### Ship Checklist');
+      for (const item of xa.shipChecklist) lines.push(`- [ ] ${item}`);
+      lines.push('');
+    }
+  }
+  return lines.join('\n');
+}
+
+function downloadBlobFile(filename, content, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportReportMarkdown() {
+  const stamp = new Date().toISOString().slice(0, 10);
+  downloadBlobFile(`repoatlas-report-${stamp}.md`, buildExportMarkdown(), 'text/markdown;charset=utf-8');
+}
+
+function exportReportJson() {
+  const stamp = new Date().toISOString().slice(0, 10);
+  downloadBlobFile(`repoatlas-report-${stamp}.json`, JSON.stringify(buildExportJsonPayload(), null, 2), 'application/json;charset=utf-8');
+}
+
+async function saveReportToDisk() {
+  showError('');
+  const fb = $('exportFeedback');
+  try {
+    const res = await apiPost('/api/reports/save', {
+      title: 'repoatlas-report',
+      markdown: buildExportMarkdown(),
+      jsonData: buildExportJsonPayload(),
+      openFolder: true
+    });
+    if (fb) {
+      fb.textContent = t('export.saved', { path: res.dir || 'reports/' });
+      fb.classList.remove('hidden');
+    }
+    checkLatestSavedReport();
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+async function checkLatestSavedReport() {
+  try {
+    const res = await (await fetch('/api/reports/latest')).json();
+    const btn = $('btnLoadLatestReport');
+    if (btn) btn.classList.toggle('hidden', !(res?.hasPortfolio || res?.hasXray));
+  } catch {
+    /* ignore */
+  }
+}
+
+async function loadLatestSavedReport() {
+  showError('');
+  try {
+    const res = await (await fetch('/api/reports/latest')).json();
+    if (!res?.hasPortfolio && !res?.hasXray) return;
+    if (res.portfolio) {
+      const p = res.portfolio;
+      state.activeLens = p.lens || 'catalog';
+      state.sessionId = res.sessionActive ? (p.sessionId || state.sessionId) : null;
+      state.portfolioAnalysis = p.analysis || null;
+      state.lastTelemetry = p.telemetry || null;
+      state.lastTimings = p.timings || null;
+      state.lastPackStats = p.packStats || null;
+      state.mapGraph = p.analysis?.graph || null;
+      state.mapLabel = { key: 'map.portfolio', vars: {} };
+    }
+    if (res.xray) {
+      const x = res.xray;
+      state.xrayAnalysis = x.analysis || null;
+      state.xrayProjectName = x.project?.name || 'Repository';
+      if (!res.portfolio) {
+        state.sessionId = res.sessionActive ? (x.sessionId || state.sessionId) : null;
+        state.lastTelemetry = x.telemetry || null;
+        state.lastTimings = x.timings || null;
+        state.lastPackStats = x.packStats || null;
+        state.mapGraph = x.analysis?.architecture || null;
+        state.mapLabel = { key: 'map.repo', vars: { name: state.xrayProjectName } };
+      }
+    }
+    state.selectedNodeId = null;
+    persistTabResults();
+    renderAll();
+    mainTabs.selectByPane(res.portfolio ? 'tab-board' : 'tab-findings');
+    focusResults();
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+/* =========================================================================
+   Actions
+   ========================================================================= */
+async function refreshHealth() {
+  state.health = await (await fetch('/api/health')).json();
+  renderSavantBadge();
+  renderSuggestedRoots();
+  renderDrivePicker();
+}
+
+async function discoverLocal(roots = []) {
+  showError('');
+  try {
+    const data = await apiPost('/api/discover/local', {
+      roots,
+      githubRepos: state.githubRepos
+    });
+    state.localProjects = data.projects || [];
+    state.possibleProjects = [];
+    state.duplicateGroups = data.duplicateGroups || [];
+    state.lastScanInfo = null;
+    renderScanProgress(null);
+    state.selectedLocalPaths = new Set(state.localProjects.map((p) => p.path));
+    state.aiFilter = 'ALL';
+    renderScanSummary();
+    renderAiFilterChips();
+    renderProjectChecklist();
+    renderPortfolioBoard();
+    await updatePackPreview();
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+async function browseNativeFolder() {
+  showError('');
+  const btn = $('btnBrowseFolder');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const initialPath = $('customRootInput').value.trim();
+    const res = await apiPost('/api/browse-folder', { initialPath });
+    if (!res.cancelled && res.path) {
+      $('customRootInput').value = res.path;
+      await discoverLocal([res.path]);
+    }
+  } catch (err) {
+    showError(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function runFullPcScan() {
+  showError('');
+  const drives = Array.from(state.selectedDrives);
+  const ac = new AbortController();
+  state.activeScanId = null;
+
+  try {
+    setLoading(true, t('loading.fullPc'), ac);
+    renderScanProgress({
+      phase: 'registries',
+      drives: drives.map((d) => ({ drive: d, status: 'scanning', dirsVisited: 0, currentPath: d })),
+      currentPath: t('scan.registries'),
+      dirsVisitedTotal: 0,
+      confirmedCount: 0,
+      possibleCount: 0,
+      elapsedMs: 0,
+      maxDurationMs: 45_000
+    });
+
+    const res = await fetch('/api/discover/full-pc', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        stream: true,
+        drives: drives.length > 0 ? drives : undefined,
+        githubRepos: state.githubRepos
+      }),
+      signal: ac.signal
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || `HTTP ${res.status}`);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let finalData = null;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const msg = JSON.parse(trimmed);
+        if (msg.type === 'start') {
+          state.activeScanId = msg.scanId;
+        } else if (msg.type === 'progress') {
+          renderScanProgress(msg);
+        } else if (msg.type === 'done') {
+          finalData = msg;
+        }
+      }
+    }
+
+    if (buffer.trim()) {
+      const msg = JSON.parse(buffer.trim());
+      if (msg.type === 'done') finalData = msg;
+    }
+
+    if (finalData) {
+      renderScanProgress({
+        phase: 'done',
+        stoppedEarly: finalData.stoppedEarly || finalData.timedOut,
+        drives: finalData.driveStates || [],
+        currentPath: finalData.stoppedEarly ? t('scan.stopped') : '',
+        dirsVisitedTotal: (finalData.driveStates || []).reduce((a, b) => a + b.dirsVisited, 0),
+        confirmedCount: (finalData.confirmed || []).length,
+        possibleCount: (finalData.possible || []).length,
+        elapsedMs: finalData.durationMs || 0,
+        maxDurationMs: 45_000
+      });
+
+      state.localProjects = finalData.confirmed || [];
+      state.possibleProjects = finalData.possible || [];
+      state.duplicateGroups = finalData.duplicateGroups || [];
+      state.lastScanInfo = {
+        drivesScanned: finalData.drivesScanned || [],
+        durationMs: finalData.durationMs || 0,
+        confirmedCount: state.localProjects.length,
+        possibleCount: state.possibleProjects.length
+      };
+      state.selectedLocalPaths = new Set(state.localProjects.map((p) => p.path));
+      state.aiFilter = 'ALL';
+      renderScanSummary();
+      renderAiFilterChips();
+      renderProjectChecklist();
+      renderPortfolioBoard();
+      state.activeScanId = null;
+      setLoading(false);
+      await updatePackPreview();
+    }
+  } catch (err) {
+    showError(err.name === 'AbortError' ? t('err.cancelled') : err.message);
+  } finally {
+    state.activeScanId = null;
+    setLoading(false);
+  }
+}
+
+async function stopFullPcScanKeepResults() {
+  if (!state.activeScanId) {
+    state.activeAbort?.abort();
+    return;
+  }
+  try {
+    await apiPost('/api/discover/full-pc/stop', { scanId: state.activeScanId });
+  } catch {
+    state.activeAbort?.abort();
+  }
+}
+
+async function fetchGithubInventory({
+  explicitUsername = null,
+  useGhCli = true,
+  fromSetup = false
+} = {}) {
+  showError('');
+  const ac = new AbortController();
+  const fb = $('ghSetupFeedback');
+  try {
+    const username = explicitUsername !== null ? String(explicitUsername).trim() : $('ghUsernameInput').value.trim();
+    if (fromSetup && fb) {
+      fb.classList.remove('hidden');
+      fb.textContent = t('loading.github');
+    } else {
+      setLoading(true, t('loading.github'), ac);
+    }
+    const data = await apiPost(
+      '/api/discover/github',
+      {
+        username,
+        useGhCli,
+        localProjects: []
+      },
+      { signal: ac.signal }
+    );
+    state.githubRepos = data.githubRepos || [];
+    state.githubSummary = data.summary || null;
+    state.duplicateGroups = [];
+    const fetchedNames = new Set(state.githubRepos.map((r) => r.fullName));
+    state.selectedGithubRepos = new Set(
+      Array.from(state.selectedGithubRepos).filter((name) => fetchedNames.has(name))
+    );
+    state.batchPlan = null;
+    if (fromSetup) {
+      state.githubSetupDone = true;
+      $('ghUsernameInput').value = username;
+      fb?.classList.add('hidden');
+      persistTabNavState();
+      renderStage();
+    }
+    try {
+      sessionStorage.setItem(TAB_GH_USER_KEY, username || '');
+    } catch {
+      /* ignore */
+    }
+    renderGithubList();
+    renderSelectedCount();
+    renderPortfolioBoard();
+    await updatePackPreview();
+  } catch (err) {
+    const msg = err.name === 'AbortError' ? t('err.cancelled') : localizeErrorMessage(err.message);
+    if (fromSetup && fb) {
+      fb.classList.remove('hidden');
+      fb.textContent = msg;
+    } else {
+      showError(msg);
+    }
+  } finally {
+    setLoading(false);
+  }
+}
+
+function setGhSetupBusy(busy) {
+  for (const id of ['btnGhFetchMyAccount', 'btnGhSaveTokenAndFetch', 'btnGhFetchPublicUser', 'btnGhFetchSingleRepo']) {
+    const el = $(id);
+    if (el) el.disabled = busy;
+  }
+}
+
+async function runGhSetupMyAccount() {
+  setGhSetupBusy(true);
+  try {
+    await fetchGithubInventory({ explicitUsername: '', useGhCli: true, fromSetup: true });
+  } finally {
+    setGhSetupBusy(false);
+  }
+}
+
+async function runGhSetupSaveToken() {
+  const token = $('ghSetupTokenInput').value.trim();
+  const fb = $('ghSetupFeedback');
+  fb.classList.remove('hidden');
+  if (!token) {
+    fb.textContent = t('ghSetup.needToken');
+    $('ghSetupTokenInput').focus();
+    return;
+  }
+  setGhSetupBusy(true);
+  fb.textContent = t('loading.github');
+  try {
+    await apiPost('/api/settings', {
+      githubToken: token,
+      persistToEnv: $('ghSetupPersistEnv').checked
+    });
+    $('ghSetupTokenInput').value = '';
+    await refreshHealth();
+    await fetchGithubInventory({ explicitUsername: '', useGhCli: true, fromSetup: true });
+  } catch (err) {
+    fb.textContent = localizeErrorMessage(err.message);
+  } finally {
+    setGhSetupBusy(false);
+  }
+}
+
+async function runGhSetupPublicUser() {
+  const user = $('ghSetupUsername').value.trim();
+  const fb = $('ghSetupFeedback');
+  fb.classList.remove('hidden');
+  if (!user) {
+    fb.textContent = t('ghSetup.needUser');
+    $('ghSetupUsername').focus();
+    return;
+  }
+  setGhSetupBusy(true);
+  try {
+    await fetchGithubInventory({ explicitUsername: user, useGhCli: false, fromSetup: true });
+  } finally {
+    setGhSetupBusy(false);
+  }
+}
+
+async function runGhSetupSingleRepo(rawInput, { fromSetup = true } = {}) {
+  const repoUrl = String(rawInput || '').trim();
+  const fb = $('ghSetupFeedback');
+  if (!repoUrl) {
+    if (fromSetup && fb) {
+      fb.classList.remove('hidden');
+      fb.textContent = t('ghSetup.needRepo');
+      $('ghSetupRepoUrl').focus();
+    } else {
+      showError(t('ghSetup.needRepo'));
+    }
+    return;
+  }
+  if (fromSetup) {
+    setGhSetupBusy(true);
+    fb.classList.remove('hidden');
+    fb.textContent = t('loading.github');
+  } else {
+    showError('');
+  }
+  try {
+    const data = await apiPost('/api/discover/github-repo', {
+      repoUrl,
+      useGhCli: true,
+      localProjects: []
+    });
+    const repo = (data.githubRepos || [])[0];
+    if (repo) {
+      const rest = state.githubRepos.filter((r) => r.fullName !== repo.fullName);
+      state.githubRepos = [repo, ...rest];
+      state.selectedGithubRepos.add(repo.fullName);
+      state.githubSummary = {
+        totalGithub: state.githubRepos.length,
+        publicCount: state.githubRepos.filter((r) => r.visibility === 'public').length,
+        privateCount: state.githubRepos.filter((r) => r.visibility === 'private').length,
+        archivedCount: state.githubRepos.filter((r) => r.archived).length,
+        syncedCount: 0,
+        githubOnlyCount: state.githubRepos.length
+      };
+    }
+    if (fromSetup) {
+      $('ghSetupRepoUrl').value = '';
+      state.githubSetupDone = true;
+      fb.classList.add('hidden');
+      persistTabNavState();
+      renderStage();
+    } else {
+      $('ghQuickRepoUrl').value = '';
+    }
+    renderGithubList();
+    renderSelectedCount();
+    renderPortfolioBoard();
+    await updatePackPreview();
+  } catch (err) {
+    const msg = localizeErrorMessage(err.message);
+    if (fromSetup && fb) {
+      fb.classList.remove('hidden');
+      fb.textContent = msg;
+    } else {
+      showError(msg);
+    }
+  } finally {
+    if (fromSetup) setGhSetupBusy(false);
+  }
+}
+
+function applyLensAnalysisResult(lens, data) {
+  if (data.sessionId) state.sessionId = data.sessionId;
+  state.activeLens = lens;
+  state.lastWarningAnalysis = data.analysis;
+  state.lastTelemetry = data.telemetry;
+  if (data.timings !== undefined) state.lastTimings = data.timings;
+  if (data.packStats) state.lastPackStats = data.packStats;
+
+  const analysis = data.analysis || {};
+  if (lens === 'catalog') {
+    state.portfolioAnalysis = analysis;
+    state.mapGraph = analysis.graph || null;
+    state.mapLabel = { key: 'map.portfolio', vars: {} };
+    state.selectedNodeId = null;
+    state.statusFilter = 'all';
+    mainTabs.selectByPane('tab-board');
+  } else if (lens === 'templates') {
+    state.portfolioAnalysis = {
+      ...(state.portfolioAnalysis || {}),
+      ...analysis,
+      projects: state.portfolioAnalysis?.projects || []
+    };
+    mainTabs.selectByPane('tab-templates');
+  } else {
+    state.xrayAnalysis = analysis;
+    state.xrayProjectName = t(`lens.${lens}`);
+    state.severityFilter = 'all';
+    mainTabs.selectByPane('tab-findings');
+  }
+
+  renderGauge();
+  renderWarnings();
+  renderTelemetry();
+  renderExportBar();
+  renderPortfolioBoard();
+  renderCrossRepo();
+  renderArchitectureMap();
+  renderFindings();
+  renderTemplatesTab();
+  renderChatEmpty();
+  persistTabResults();
+  focusResults();
+}
+
+function mergeBatchResults(batchOutputs, lens) {
+  const valid = batchOutputs.filter(Boolean);
+  if (valid.length === 1) return valid[0];
+  const nodeMap = new Map();
+  const edgeMap = new Map();
+  for (const out of valid) {
+    for (const node of out.graph?.nodes || []) {
+      if (node?.id && !nodeMap.has(node.id)) nodeMap.set(node.id, node);
+    }
+    for (const edge of out.graph?.edges || []) {
+      const ek = `${edge?.from || ''}|${edge?.to || ''}|${edge?.type || ''}`;
+      if (edge?.from && edge?.to && !edgeMap.has(ek)) edgeMap.set(ek, edge);
+    }
+  }
+  const merged = {
+    lens,
+    summary: t('batch.mergedSummary', {
+      batches: fmt(valid.length),
+      projects: fmt(valid.reduce((acc, a) => acc + (a.projects?.length || 0), 0))
+    }),
+    portfolioScore: Math.round(
+      valid.reduce((acc, a) => acc + (Number(a.portfolioScore) || Number(a.healthScore) || 50), 0) / Math.max(1, valid.length)
+    ),
+    healthScore: Math.round(
+      valid.reduce((acc, a) => acc + (Number(a.healthScore) || Number(a.portfolioScore) || 50), 0) / Math.max(1, valid.length)
+    ),
+    projects: valid.flatMap((a) => a.projects || []),
+    reusableSystems: valid.flatMap((a) => a.reusableSystems || []),
+    crossRepoPatterns: valid.flatMap((a) => a.crossRepoPatterns || []),
+    duplicateGroups: valid.flatMap((a) => a.duplicateGroups || []),
+    findings: valid.flatMap((a) => a.findings || []),
+    shipChecklist: Array.from(new Set(valid.flatMap((a) => a.shipChecklist || []))),
+    graph: {
+      nodes: Array.from(nodeMap.values()),
+      edges: Array.from(edgeMap.values())
+    }
+  };
+  return merged;
+}
+
+function mergeBatchTelemetry(list) {
+  const valid = (list || []).filter(Boolean);
+  if (valid.length === 0) return null;
+  if (valid.length === 1) return valid[0];
+  const last = valid[valid.length - 1];
+  const sumNum = (fn) => valid.reduce((acc, item) => acc + (Number(fn(item)) || 0), 0);
+  const costUsd = Number(sumNum((x) => x.costUsd).toFixed(4));
+  const sonnetEquivalentUsd = Number(sumNum((x) => x.sonnetEquivalentUsd).toFixed(4));
+  return {
+    model: last.model,
+    promptTokens: sumNum((x) => x.promptTokens),
+    cachedTokens: sumNum((x) => x.cachedTokens),
+    completionTokens: sumNum((x) => x.completionTokens),
+    durationMs: sumNum((x) => x.durationMs),
+    costUsd,
+    sonnetEquivalentUsd,
+    savingsMultiplier: costUsd > 0 ? Number((sonnetEquivalentUsd / costUsd).toFixed(1)) : (last.savingsMultiplier || 0)
+  };
+}
+
+function mergeBatchPackStats(list) {
+  const valid = (list || []).filter(Boolean);
+  if (valid.length === 0) return null;
+  if (valid.length === 1) return valid[0];
+  const sumNum = (fn) => valid.reduce((acc, item) => acc + (Number(fn(item)) || 0), 0);
+  const estimatedTokens = sumNum((x) => x.estimatedTokens);
+  return {
+    totalFiles: sumNum((x) => x.totalFiles),
+    totalChars: sumNum((x) => x.totalChars),
+    estimatedTokens,
+    maxContextTokens: SAVANT_MAX_TOKENS,
+    pctOfWindow: Number(((estimatedTokens / SAVANT_MAX_TOKENS) * 100).toFixed(2)),
+    perProjectStats: valid.flatMap((x) => x.perProjectStats || []),
+    redactedFilesCount: sumNum((x) => x.redactedFilesCount),
+    redactedPatternsCount: sumNum((x) => x.redactedPatternsCount),
+    truncatedFilesCount: sumNum((x) => x.truncatedFilesCount),
+    skippedLargeFilesCount: sumNum((x) => x.skippedLargeFilesCount),
+    unclonedGithubCount: 0
+  };
+}
+
+function mergeBatchTimings(list) {
+  const valid = (list || []).filter(Boolean);
+  if (valid.length === 0) return null;
+  if (valid.length === 1) return valid[0];
+  const sum = (k) => valid.reduce((acc, item) => acc + (Number(item[k]) || 0), 0);
+  return {
+    cloneMs: sum('cloneMs'),
+    packMs: sum('packMs'),
+    savantMs: sum('savantMs'),
+    totalMs: sum('totalMs')
+  };
+}
+
+function ensureSubqKeyOrPrompt() {
+  if (state.health?.hasSubqKey) return true;
+  showError(t('gate.demoModeHint'));
+  openSettings();
+  return false;
+}
+
+async function runPortfolioBrain({
+  overrideProjectPaths = null,
+  overrideGithubRepos = null,
+  overrideLens = null,
+  keepBatchPanel = false
+} = {}) {
+  showError('');
+  if (!ensureSubqKeyOrPrompt()) return;
+  const isGithub = state.sourceMode === 'github';
+  const projectPaths = isGithub ? [] : (overrideProjectPaths || Array.from(state.selectedLocalPaths));
+  const githubRepos = isGithub ? (overrideGithubRepos ?? Array.from(state.selectedGithubRepos)) : [];
+  const lens = overrideLens || $('lensSelect')?.value || 'catalog';
+  if (projectPaths.length === 0 && githubRepos.length === 0) {
+    showError(t('err.selectOne'));
+    return;
+  }
+
+  // Zero-friction auto-split: if selection exceeds safe batch budget and has >1 project, split and run sequentially
+  const estTokens = state.lastPackStats?.estimatedTokens || 0;
+  const hasExplicitOverride = isGithub ? Boolean(overrideGithubRepos) : Boolean(overrideProjectPaths);
+  const activeCount = isGithub ? githubRepos.length : projectPaths.length;
+  if (!hasExplicitOverride && estTokens > BATCH_BUDGET_TOKENS && activeCount > 1) {
+    autoSplitSelection();
+    if ((state.batchPlan?.batches?.length || 0) > 1) {
+      return runAllBatchesSequentially({ overrideLens: lens });
+    }
+  } else if (!keepBatchPanel) {
+    state.batchPlan = null;
+    renderBatchBannerAndPlan();
+  }
+
+  const ac = new AbortController();
+  try {
+    setLoading(true, t('loading.default'), ac, { progressPct: 10 });
+    const data = await apiPostStream(
+      '/api/analyze/portfolio',
+      {
+        projectPaths,
+        githubRepos,
+        lens,
+        language: currentLocale(),
+        reasoningEffort: $('effortSelect').value
+      },
+      {
+        signal: ac.signal,
+        onStage: (evt) => applyStreamStageToUi(evt, ac)
+      }
+    );
+    state.chatHistory = [];
+    applyLensAnalysisResult(data.lens || lens, data);
+  } catch (err) {
+    showError(err.name === 'AbortError' ? t('err.cancelled') : err.message);
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function runAllBatchesSequentially({ overrideLens = null } = {}) {
+  showError('');
+  if (!state.batchPlan?.batches?.length) autoSplitSelection();
+  const batches = state.batchPlan?.batches || [];
+  if (batches.length === 0) return;
+
+  const lens = overrideLens || $('lensSelect')?.value || 'catalog';
+  const isGithub = state.sourceMode === 'github';
+  const ac = new AbortController();
+  const outputs = [];
+  const telemetries = [];
+  const timingsList = [];
+  const packStatsList = [];
+  let lastData = null;
+
+  try {
+    for (let i = 0; i < batches.length; i += 1) {
+      const batchLabel = t('batch.running', { current: fmt(i + 1), total: fmt(batches.length) });
+      setLoading(true, batchLabel, ac, { keepTimer: i > 0, progressPct: 10 });
+      const data = await apiPostStream(
+        '/api/analyze/portfolio',
+        {
+          projectPaths: isGithub ? [] : batches[i].projects.map((p) => p.path),
+          githubRepos: isGithub ? batches[i].projects.map((p) => p.fullName || p.name) : [],
+          lens,
+          language: currentLocale(),
+          reasoningEffort: $('effortSelect').value
+        },
+        {
+          signal: ac.signal,
+          onStage: (evt) => applyStreamStageToUi(evt, ac, batchLabel)
+        }
+      );
+      if (data.analysis) outputs.push(data.analysis);
+      if (data.telemetry) telemetries.push(data.telemetry);
+      if (data.timings) timingsList.push(data.timings);
+      if (data.packStats) packStatsList.push(data.packStats);
+      lastData = data;
+    }
+  } catch (err) {
+    if (err.name !== 'AbortError') showError(err.message);
+    else showError(t('err.cancelled'));
+  } finally {
+    setLoading(false);
+  }
+
+  if (outputs.length > 0 && lastData) {
+    const merged = mergeBatchResults(outputs, lens);
+    state.chatHistory = [];
+    applyLensAnalysisResult(lens, {
+      sessionId: lastData.sessionId,
+      lens,
+      analysis: merged,
+      telemetry: mergeBatchTelemetry(telemetries),
+      timings: mergeBatchTimings(timingsList),
+      packStats: mergeBatchPackStats(packStatsList)
+    });
+  }
+}
+
+async function runCachedLensAnalysis(lens) {
+  showError('');
+  if (!state.sessionId) {
+    showError(t('err.runFirst'));
+    return;
+  }
+  const ac = new AbortController();
+  try {
+    setLoading(true, t('loading.chat'), ac);
+    const data = await apiPost(
+      '/api/analyze/lens',
+      {
+        sessionId: state.sessionId,
+        lens,
+        language: currentLocale(),
+        reasoningEffort: $('effortSelect').value
+      },
+      { signal: ac.signal }
+    );
+    applyLensAnalysisResult(data.lens || lens, data);
+  } catch (err) {
+    showError(err.name === 'AbortError' ? t('err.cancelled') : err.message);
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function runSingleXray(explicitPath = '', explicitGithub = '', { includeSubdirs = null } = {}) {
+  showError('');
+  if (!ensureSubqKeyOrPrompt()) return;
+  const isGithub = state.sourceMode === 'github';
+  const projectPath = explicitPath || (!isGithub && !explicitGithub ? Array.from(state.selectedLocalPaths)[0] || '' : '');
+  const githubRepo = explicitGithub || (isGithub && !projectPath ? Array.from(state.selectedGithubRepos)[0] || '' : '');
+  if (!projectPath && !githubRepo) {
+    showError(t('err.selectRepo'));
+    return;
+  }
+  const ac = new AbortController();
+  try {
+    setLoading(true, t('loading.xray'), ac, { progressPct: 10 });
+    const data = await apiPostStream(
+      '/api/analyze/repo',
+      {
+        projectPath,
+        githubRepo,
+        includeSubdirs: Array.isArray(includeSubdirs) && includeSubdirs.length > 0 ? includeSubdirs : undefined,
+        language: currentLocale(),
+        reasoningEffort: $('effortSelect').value
+      },
+      {
+        signal: ac.signal,
+        onStage: (evt) => applyStreamStageToUi(evt, ac)
+      }
+    );
+    state.sessionId = data.sessionId;
+    state.xrayAnalysis = data.analysis;
+    state.lastWarningAnalysis = data.analysis;
+    state.xrayProjectName = data.project?.name || githubRepo || 'Repository';
+    state.lastTelemetry = data.telemetry;
+    state.lastTimings = data.timings || null;
+    state.lastPackStats = data.packStats;
+    state.chatHistory = [];
+    state.mapGraph = data.analysis.architecture;
+    state.mapLabel = { key: 'map.repo', vars: { name: state.xrayProjectName } };
+    state.selectedNodeId = null;
+    state.severityFilter = 'all';
+    renderGauge();
+    renderWarnings();
+    renderTelemetry();
+    renderExportBar();
+    renderFindings();
+    renderArchitectureMap();
+    renderChatEmpty();
+    persistTabResults();
+    mainTabs.selectByPane('tab-findings');
+    focusResults();
+  } catch (err) {
+    showError(err.name === 'AbortError' ? t('err.cancelled') : err.message);
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function submitChat(e) {
+  e.preventDefault();
+  showError('');
+  if (!ensureSubqKeyOrPrompt()) return;
+  const question = $('chatInput').value.trim();
+  if (!question) return;
+  if (!state.sessionId) {
+    showError(t('err.runFirst'));
+    return;
+  }
+  const box = $('chatMessages');
+  const hadEmpty = state.chatHistory.length === 0;
+  if (hadEmpty) box.innerHTML = '';
+  const userBubble = document.createElement('div');
+  userBubble.className = 'chat-bubble user';
+  userBubble.textContent = question;
+  box.appendChild(userBubble);
+  $('chatInput').value = '';
+  box.scrollTop = box.scrollHeight;
+
+  const ac = new AbortController();
+  try {
+    setLoading(true, t('loading.chat'), ac);
+    const data = await apiPost(
+      '/api/chat',
+      {
+        sessionId: state.sessionId,
+        question,
+        history: state.chatHistory,
+        language: currentLocale(),
+        reasoningEffort: $('effortSelect').value
+      },
+      { signal: ac.signal }
+    );
+    state.chatHistory.push({ role: 'user', content: question }, { role: 'assistant', content: data.answer });
+    const bot = document.createElement('div');
+    bot.className = 'chat-bubble assistant';
+    const body = document.createElement('div');
+    body.textContent = data.answer;
+    const pill = document.createElement('span');
+    pill.className = 'cache-hit-pill';
+    pill.textContent = t('chat.cacheHit', { n: fmt(data.telemetry?.cachedTokens ?? 0), cost: data.telemetry?.costUsd ?? 0 });
+    bot.append(body, pill);
+    box.appendChild(bot);
+    box.scrollTop = box.scrollHeight;
+  } catch (err) {
+    userBubble.remove();
+    if (hadEmpty) renderChatEmpty();
+    showError(err.name === 'AbortError' ? t('err.cancelled') : err.message);
+  } finally {
+    setLoading(false);
+  }
+}
+
+/* ---------- Folder breakdown / split dialog ---------- */
+let breakdownState = null;
+
+function closeBreakdownModal() {
+  $('breakdownModal').hidden = true;
+  lastFocus?.focus?.();
+}
+
+function updateBreakdownRunLabel() {
+  if (!breakdownState) return;
+  let tok = 0;
+  for (const f of breakdownState.folders) {
+    if (breakdownState.selected.has(f.name)) tok += f.tokens;
+  }
+  const btn = $('btnRunBreakdownSlice');
+  btn.disabled = breakdownState.selected.size === 0 || state.loading;
+  btn.textContent = t('split.runSelected', { tokens: fmt(tok) });
+}
+
+function renderBreakdownModal() {
+  if (!breakdownState) return;
+  $('breakdownTitle').textContent = t('split.title', { name: breakdownState.name });
+  const list = $('breakdownList');
+  list.innerHTML = '';
+  for (const f of breakdownState.folders) {
+    const row = document.createElement('label');
+    row.className = 'breakdown-row';
+    row.innerHTML = `
+      <span class="breakdown-row-left">
+        <input type="checkbox" ${breakdownState.selected.has(f.name) ? 'checked' : ''} />
+        <span dir="ltr">${esc(f.name)}</span>
+      </span>
+      <span class="badge badge-mono">${fmt(f.tokens)} (${fmt(f.pct)}%)</span>`;
+    const cb = row.querySelector('input');
+    cb.addEventListener('change', () => {
+      if (cb.checked) breakdownState.selected.add(f.name);
+      else breakdownState.selected.delete(f.name);
+      updateBreakdownRunLabel();
+    });
+    list.appendChild(row);
+  }
+
+  const slicesWrap = $('breakdownSlicesWrap');
+  const slicesList = $('breakdownSlicesList');
+  if (breakdownState.slices?.length > 1) {
+    slicesWrap.classList.remove('hidden');
+    slicesList.innerHTML = '';
+    for (const sl of breakdownState.slices) {
+      const sRow = document.createElement('div');
+      sRow.className = 'batch-item';
+      sRow.innerHTML = `
+        <div class="batch-item-info">
+          <strong>${esc(t('split.sliceLabel', { i: fmt(sl.index), tokens: fmt(sl.totalTokens), pct: fmt(sl.pct) }))}</strong>
+          <span class="hint" style="margin:0" dir="ltr">${esc(sl.folders.join(', '))}</span>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm">${esc(t('split.runSlice'))}</button>`;
+      sRow.querySelector('button').addEventListener('click', () => {
+        const targetPath = breakdownState.path;
+        closeBreakdownModal();
+        runSingleXray(targetPath, '', { includeSubdirs: sl.folders });
+      });
+      slicesList.appendChild(sRow);
+    }
+  } else {
+    slicesWrap.classList.add('hidden');
+    slicesList.innerHTML = '';
+  }
+
+  updateBreakdownRunLabel();
+}
+
+async function openBreakdownModal(projectPath) {
+  showError('');
+  lastFocus = document.activeElement;
+  try {
+    const data = await apiPost('/api/project/breakdown', { path: projectPath });
+    breakdownState = {
+      ...data,
+      selected: new Set((data.folders || []).map((f) => f.name))
+    };
+    renderBreakdownModal();
+    $('breakdownModal').hidden = false;
+    $('btnCloseBreakdown').focus();
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+/* ---------- Settings dialog ---------- */
+let lastFocus = null;
+
+function openSettings() {
+  lastFocus = document.activeElement;
+  renderSavantBadge();
+  $('settingsModal').hidden = false;
+  $('modalFeedback').classList.add('hidden');
+  $('modalSubqKey').focus();
+}
+
+function closeSettings() {
+  $('settingsModal').hidden = true;
+  lastFocus?.focus?.();
+}
+
+function trapFocus(e) {
+  const activeModal = !$('breakdownModal').hidden
+    ? $('breakdownModal')
+    : !$('settingsModal').hidden
+    ? $('settingsModal')
+    : null;
+  if (!activeModal) return;
+  if (e.key === 'Escape') {
+    if (activeModal === $('breakdownModal')) closeBreakdownModal();
+    else closeSettings();
+    return;
+  }
+  if (e.key !== 'Tab') return;
+  const focusable = Array.from(
+    activeModal.querySelectorAll('button, input, select, a[href], [tabindex]:not([tabindex="-1"])')
+  ).filter((n) => !n.disabled && n.offsetParent !== null);
+  if (focusable.length === 0) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
+async function testKeyOnly(subqApiKey) {
+  const fb = $('modalFeedback');
+  fb.classList.remove('hidden');
+  try {
+    const res = await apiPost('/api/test-savant', { subqApiKey });
+    fb.textContent = t('settings.connected', { model: res.model, ms: fmt(res.latencyMs) });
+    return true;
+  } catch (err) {
+    const msg = localizeErrorMessage(err.message);
+    fb.textContent = msg;
+    showError(msg);
+    return false;
+  }
+}
+
+async function saveKeys({ subqApiKey, githubToken, persistToEnv, clearAll = false }) {
+  const fb = $('modalFeedback');
+  fb.classList.remove('hidden');
+  if (!clearAll && subqApiKey === undefined && githubToken === undefined) {
+    fb.textContent = t('gate.needKey');
+    return false;
+  }
+  try {
+    const payload = { persistToEnv };
+    if (clearAll) {
+      payload.clearSubqKey = true;
+      payload.clearGithubToken = true;
+    } else {
+      if (subqApiKey !== undefined) payload.subqApiKey = subqApiKey;
+      if (githubToken !== undefined) payload.githubToken = githubToken;
+    }
+    await apiPost('/api/settings', payload);
+    if (!clearAll) {
+      $('modalSubqKey').value = '';
+      $('modalGithubToken').value = '';
+    }
+    fb.textContent = clearAll ? t('settings.cleared') : t('settings.saved');
+    await refreshHealth();
+    closeSettings();
+    return true;
+  } catch (err) {
+    const msg = localizeErrorMessage(err.message);
+    fb.textContent = msg;
+    showError(msg);
+    return false;
+  }
+}
+
+async function connectFromGate(e) {
+  e.preventDefault();
+  const key = $('gateSubqKey').value.trim();
+  const fb = $('gateFeedback');
+  fb.classList.remove('hidden');
+  if (!key) {
+    fb.textContent = t('gate.needKey');
+    $('gateSubqKey').focus();
+    return;
+  }
+  const btn = $('btnGateConnect');
+  btn.disabled = true;
+  fb.textContent = t('gate.testing');
+  try {
+    await apiPost('/api/test-savant', { subqApiKey: key });
+    await apiPost('/api/settings', {
+      subqApiKey: key,
+      persistToEnv: $('gatePersistEnv').checked
+    });
+    $('gateSubqKey').value = '';
+    fb.classList.add('hidden');
+    await refreshHealth();
+  } catch (err) {
+    fb.textContent = localizeErrorMessage(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* =========================================================================
+   Wiring
+   ========================================================================= */
+function wireEvents() {
+  $('langSelect').innerHTML = LOCALES.map((l) => `<option value="${l.code}" lang="${l.code}">${esc(l.native)}</option>`).join('');
+  $('langSelect').addEventListener('change', (e) => setLocale(e.target.value));
+  $('themeSelect').addEventListener('change', (e) => {
+    try {
+      localStorage.setItem(THEME_KEY, e.target.value);
+    } catch {
+      /* ignore */
+    }
+    applyTheme(e.target.value);
+  });
+  darkQuery.addEventListener?.('change', () => themeMode() === 'auto' && applyTheme('auto'));
+
+  mainTabs = setupTablist($('mainTabs'));
+  $('gateKeyForm').addEventListener('submit', connectFromGate);
+  $('btnGateExploreDemo')?.addEventListener('click', async () => {
+    state.exploreDemoMode = true;
+    state.sourceMode = 'local';
+    persistTabNavState();
+    renderStage();
+    const demo = (state.health?.suggestedRoots || []).find((r) => r.tag === 'demo');
+    await discoverLocal(demo ? [demo.path] : []);
+  });
+  $('btnChooseLocal').addEventListener('click', () => selectSourceMode('local'));
+  $('btnChooseGithub').addEventListener('click', () => selectSourceMode('github'));
+  $('btnBackToSourcePicker').addEventListener('click', () => selectSourceMode(null));
+  $('btnReopenGhSetup').addEventListener('click', () => {
+    state.githubSetupDone = false;
+    persistTabNavState();
+    renderStage();
+  });
+  $('btnSwitchSource').addEventListener('click', () => selectSourceMode(null));
+  $('btnLoadLatestReport')?.addEventListener('click', loadLatestSavedReport);
+
+  $('btnGhFetchMyAccount').addEventListener('click', runGhSetupMyAccount);
+  $('btnGhSaveTokenAndFetch').addEventListener('click', runGhSetupSaveToken);
+  $('ghSetupTokenInput').addEventListener('keydown', (e) => e.key === 'Enter' && runGhSetupSaveToken());
+  $('btnGhFetchPublicUser').addEventListener('click', runGhSetupPublicUser);
+  $('ghSetupUsername').addEventListener('keydown', (e) => e.key === 'Enter' && runGhSetupPublicUser());
+  $('btnGhFetchSingleRepo').addEventListener('click', () => runGhSetupSingleRepo($('ghSetupRepoUrl').value, { fromSetup: true }));
+  $('ghSetupRepoUrl').addEventListener('keydown', (e) => e.key === 'Enter' && runGhSetupSingleRepo($('ghSetupRepoUrl').value, { fromSetup: true }));
+  $('btnAddSingleRepo').addEventListener('click', () => runGhSetupSingleRepo($('ghQuickRepoUrl').value, { fromSetup: false }));
+  $('ghQuickRepoUrl').addEventListener('keydown', (e) => e.key === 'Enter' && runGhSetupSingleRepo($('ghQuickRepoUrl').value, { fromSetup: false }));
+
+  $('btnLoadDemo').addEventListener('click', () => {
+    const demo = (state.health?.suggestedRoots || []).find((r) => r.tag === 'demo');
+    discoverLocal(demo ? [demo.path] : []);
+  });
+  $('btnAutoDetect').addEventListener('click', () => discoverLocal([]));
+  $('btnFullPcScan').addEventListener('click', runFullPcScan);
+  $('btnStopFullScan').addEventListener('click', stopFullPcScanKeepResults);
+  $('btnBrowseFolder').addEventListener('click', browseNativeFolder);
+  $('btnAuditDuplicates').addEventListener('click', async () => {
+    const dupPaths = state.localProjects
+      .filter((p) => p.duplicateInfo || p.similarGithubRepo)
+      .map((p) => p.path);
+    if (dupPaths.length === 0) return;
+    state.selectedLocalPaths = new Set(dupPaths);
+    state.aiFilter = 'DUPLICATES';
+    renderAiFilterChips();
+    renderProjectChecklist();
+    await updatePackPreview();
+    await runPortfolioBrain();
+  });
+  $('btnScanCustom').addEventListener('click', () => {
+    const v = $('customRootInput').value.trim();
+    if (v) discoverLocal([v]);
+  });
+  $('customRootInput').addEventListener('keydown', (e) => e.key === 'Enter' && $('btnScanCustom').click());
+  $('btnFetchGithub').addEventListener('click', () => fetchGithubInventory());
+  $('ghUsernameInput').addEventListener('keydown', (e) => e.key === 'Enter' && fetchGithubInventory());
+
+  $('btnSelectAll').addEventListener('click', async () => {
+    state.batchPlan = null;
+    if (state.sourceMode === 'github') {
+      for (const r of state.githubRepos) state.selectedGithubRepos.add(r.fullName);
+      renderGithubList();
+      renderSelectedCount();
+    } else {
+      for (const p of filteredLocalProjects()) state.selectedLocalPaths.add(p.path);
+      renderProjectChecklist();
+    }
+    renderPortfolioBoard();
+    await updatePackPreview();
+  });
+  $('btnSelectNone').addEventListener('click', async () => {
+    state.batchPlan = null;
+    state.selectedLocalPaths.clear();
+    state.selectedGithubRepos.clear();
+    renderProjectChecklist();
+    renderGithubList();
+    renderSelectedCount();
+    renderPortfolioBoard();
+    await updatePackPreview();
+  });
+
+  $('btnCancelRequest').addEventListener('click', () => {
+    state.activeAbort?.abort();
+  });
+
+  $('btnSelectNewestOnly').addEventListener('click', selectNewestCopiesOnly);
+  $('btnBatchNewestOnly').addEventListener('click', selectNewestCopiesOnly);
+  $('btnAutoSplit').addEventListener('click', autoSplitSelection);
+  $('btnRunAllBatches').addEventListener('click', runAllBatchesSequentially);
+
+  $('btnRunPortfolio').addEventListener('click', () => runPortfolioBrain());
+  $('btnRunSingleXray').addEventListener('click', () => runSingleXray());
+  $('btnTabRunXray')?.addEventListener('click', () => {
+    const val = $('xrayProjectSelect')?.value || '';
+    if (!val) return;
+    runSingleXray(state.sourceMode === 'github' ? '' : val, state.sourceMode === 'github' ? val : '');
+  });
+  $('btnExportMd')?.addEventListener('click', exportReportMarkdown);
+  $('btnExportJson')?.addEventListener('click', exportReportJson);
+  $('btnSaveReportDisk')?.addEventListener('click', saveReportToDisk);
+  $('chatForm').addEventListener('submit', submitChat);
+
+  const zoom = (delta) => {
+    state.mapZoom = delta === 0 ? 1 : Math.min(2.2, Math.max(0.6, Number((state.mapZoom + delta).toFixed(1))));
+    renderArchitectureMap();
+  };
+  $('btnZoomIn').addEventListener('click', () => zoom(0.2));
+  $('btnZoomOut').addEventListener('click', () => zoom(-0.2));
+  $('btnZoomReset').addEventListener('click', () => zoom(0));
+
+  $('btnOpenSettings').addEventListener('click', openSettings);
+  $('btnCloseSettings').addEventListener('click', closeSettings);
+  $('settingsModal').addEventListener('mousedown', (e) => e.target === $('settingsModal') && closeSettings());
+  $('btnCloseBreakdown').addEventListener('click', closeBreakdownModal);
+  $('btnCancelBreakdown').addEventListener('click', closeBreakdownModal);
+  $('breakdownModal').addEventListener('mousedown', (e) => e.target === $('breakdownModal') && closeBreakdownModal());
+  $('btnRunBreakdownSlice').addEventListener('click', () => {
+    if (!breakdownState || breakdownState.selected.size === 0) return;
+    const targetPath = breakdownState.path;
+    const dirs = Array.from(breakdownState.selected);
+    closeBreakdownModal();
+    runSingleXray(targetPath, '', { includeSubdirs: dirs });
+  });
+  document.addEventListener('keydown', trapFocus);
+
+  $('btnSaveSettings').addEventListener('click', () =>
+    saveKeys({
+      subqApiKey: $('modalSubqKey').value.trim() || undefined,
+      githubToken: $('modalGithubToken').value.trim() || undefined,
+      persistToEnv: $('modalPersistEnv').checked
+    })
+  );
+
+  // Test button never writes to .env without explicit Save
+  $('btnTestSavant').addEventListener('click', () =>
+    testKeyOnly($('modalSubqKey').value.trim() || undefined)
+  );
+
+  $('btnClearSettings').addEventListener('click', async () => {
+    $('modalSubqKey').value = '';
+    $('modalGithubToken').value = '';
+    await saveKeys({
+      persistToEnv: $('modalPersistEnv').checked,
+      clearAll: true
+    });
+  });
+}
+
+(async function init() {
+  applyTheme(themeMode());
+  wireEvents();
+  onLocaleChange((code) => {
+    $('langSelect').value = code;
+    renderAll();
+  });
+  await setLocale(initialLocale());
+  await refreshHealth().catch(() => {});
+
+  let restoreGhUser = '';
+  if (state.health?.hasSubqKey) {
+    try {
+      const savedMode = sessionStorage.getItem(TAB_SOURCE_KEY);
+      const savedGhDone = sessionStorage.getItem(TAB_GH_DONE_KEY) === '1';
+      restoreGhUser = sessionStorage.getItem(TAB_GH_USER_KEY) || '';
+      if (savedMode === 'local' || savedMode === 'github') {
+        state.sourceMode = savedMode;
+        state.githubSetupDone = savedMode === 'github' ? (savedGhDone || Boolean(state.health?.hasGithubToken)) : false;
+        if (savedMode === 'github' && restoreGhUser) {
+          $('ghUsernameInput').value = restoreGhUser;
+        }
+        try {
+          const savedResults = JSON.parse(sessionStorage.getItem(TAB_RESULTS_KEY) || 'null');
+          if (savedResults && savedResults.sourceMode === savedMode) {
+            state.activeLens = savedResults.activeLens || 'catalog';
+            state.sessionId = savedResults.sessionId || null;
+            state.portfolioAnalysis = savedResults.portfolioAnalysis || null;
+            state.xrayAnalysis = savedResults.xrayAnalysis || null;
+            state.xrayProjectName = savedResults.xrayProjectName || '';
+            state.lastTelemetry = savedResults.lastTelemetry || null;
+            state.lastTimings = savedResults.lastTimings || null;
+            state.lastPackStats = savedResults.lastPackStats || null;
+            state.mapGraph = savedResults.mapGraph || null;
+            state.mapLabel = savedResults.mapLabel || { key: 'map.portfolio', vars: {} };
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  renderAll();
+  $('langSelect').value = currentLocale();
+  checkLatestSavedReport();
+
+  if (
+    state.health?.hasSubqKey &&
+    state.sourceMode === 'github' &&
+    state.githubSetupDone &&
+    (state.health?.hasGithubToken || state.health?.ghCliAvailable || restoreGhUser)
+  ) {
+    fetchGithubInventory({
+      explicitUsername: restoreGhUser,
+      useGhCli: !restoreGhUser,
+      fromSetup: false
+    });
+  }
+})();

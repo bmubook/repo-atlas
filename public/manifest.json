@@ -1,0 +1,17 @@
+{
+  "name": "RepoAtlas — Zero-RAG Portfolio Brain",
+  "short_name": "RepoAtlas",
+  "description": "Zero-RAG Multi-Repo & AI-Tool Portfolio Brain powered by SubQ Savant 1.4 (4M-token context window).",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f7fc",
+  "theme_color": "#1d4ed8",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

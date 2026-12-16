@@ -1,0 +1,170 @@
+<div align="center">
+
+**English** · [العربية](./README.ar.md) · [Français](./README.fr.md) · [Español](./README.es.md)
+
+# RepoAtlas
+
+**Zero-RAG Multi-Repo & AI-Tool Portfolio Brain powered by SubQ Savant 1.4 (`4,194,304`-token context + prompt caching).**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Node.js >= 20](https://img.shields.io/badge/Node.js-%3E%3D20.0.0-brightgreen.svg)](https://nodejs.org/)
+[![Dependencies: Zero](https://img.shields.io/badge/dependencies-0-success.svg)](#quickstart-for-beginners--developers)
+[![BuiltWithSavant](https://img.shields.io/badge/%23BuiltWithSavant-SubQ%20Savant%201.4-4f6bff.svg)](https://console.subq.ai/api-keys)
+
+*Discover all your scattered AI-built projects across local drives and GitHub, pack them into one 4M-token context window without chunking or vector DBs, and audit readiness, duplicates, architecture, security bugs, and salvageable templates in a single pass.*
+
+</div>
+
+---
+
+## Visual Tour
+
+| Portfolio Board & Live Cost Telemetry | Cross-Repo Interactive Architecture Map |
+|---|---|
+| ![Portfolio Board](./docs/screenshots/portfolio-board.png) | ![Architecture Map](./docs/screenshots/architecture-map.png) |
+
+| Line-Level Deep X-Ray Security Audit | Reusable Template Exporter & Prompt Cache |
+|---|---|
+| ![Deep Audit](./docs/screenshots/deep-audit.png) | ![Reusable Templates](./docs/screenshots/reusable-templates.png) |
+
+---
+
+## Why RepoAtlas? (The Contextmaxxing Problem)
+
+Developers using AI coding tools (**Antigravity**, **Claude Code**, **Cursor**, **VS Code**, **Windsurf**, **OpenCode**, **Visual Studio**) end up with dozens of local folders across drives (`C:`, `D:`, `E:`, `~/Projects`, `~/Developer`) and GitHub repositories — half-finished experiments, production apps, stale duplicates, and dead prototypes hiding clean reusable code.
+
+Traditional RAG / vector-chunked coding assistants fail on portfolio-wide reasoning because they cannot hold every repository at once to catch:
+- When a frontend (`pulse-web`) calls `/api/v2/metrics` while its backend (`pulse-api`) still serves `/api/v1/metrics`.
+- When an abandoned repository (`legacy-billing`) already contains the production HMAC verifier and exponential backoff queue that an active service marks as `TODO`.
+- Which of three similar folders across local drives and GitHub is actually the newest source of truth.
+
+**RepoAtlas eliminates RAG and vector databases completely.** It packs up to **4,194,304 tokens** with fair water-filling allocation per project (and auto-splits larger `5M–7M+` token portfolios into balanced batches) so **SubQ Savant 1.4** reasons across your entire codebase simultaneously — at ~30× lower cost than Sonnet-class models.
+
+---
+
+## How RepoAtlas Uses SubQ Savant 1.4 & Verified Live Benchmark
+
+- **Direct Zero-SDK API Integration (`src/savant.js`):** Sends standard OpenAI-compatible SSE requests straight to `https://api.subq.ai/v1/chat/completions` (`model: "subq-savant-1.4"`) with selectable reasoning effort (`low` / `high`), live streaming telemetry, and phase timing (`Clone / Pack / Savant`).
+- **Deterministic Zero-RAG XML Context Packing (`src/packer.js`):** Serializes your repositories into `<portfolio>` / `<project>` / `<file>` XML blocks with exact BPE token estimation, fair water-filling per project, automatic secret scrubbing, and balanced sub-3.5M batch splitting for oversized portfolios.
+- **Prompt Caching Economics (`$0.01 / 1M` cached vs. `$0.10 / 1M` uncached input):** Keeps the packed repository prefix warm in Savant's cache so switching between all 4 analysis lenses or asking follow-ups in **Cached Chat** runs for fractions of a cent.
+
+### Verified Real-World Benchmark (15-Repo GitHub Account Run)
+
+| Metric | Verified Live Result |
+|---|---|
+| **Portfolio Scope** | `15` GitHub repositories · `1,990` source files · `0` RAG / `0` vector DBs |
+| **Tokens Processed** | `5,703,045` prompt tokens + `36,038` output tokens (auto-split batches) |
+| **Actual Run Cost** | **`$0.5883`** (~`30×` cheaper than Sonnet-class ≈ `$17.65`) |
+| **Local Secret Shield** | **`34` secrets** automatically redacted locally before leaving the PC |
+| **Prompt Cache Follow-Up** | **`794,496` cached tokens** for **`$0.008658`** (`< 1¢`) |
+| **SubQ Console Total** | **`10,018,088+` tokens** verified in SubQ Usage dashboard |
+
+> Built for the SubQ Contextmaxxing Challenge — [`https://subq.ai/contextmax`](https://subq.ai/contextmax) (`#BuiltWithSavant` `#contest` `@subquadratic`).
+
+---
+
+## Quickstart (For Beginners & Developers)
+
+Zero external `npm` dependencies. Requires only **[Node.js 20 or newer](https://nodejs.org/)**.
+
+### Option 1 — 1-Click Desktop App Window (Recommended for Beginners)
+Download or clone the repository, then double-click the launcher for your OS:
+- **Windows:** Double-click [`Start-RepoAtlas.bat`](./Start-RepoAtlas.bat)
+- **macOS:** Double-click [`Start-RepoAtlas.command`](./Start-RepoAtlas.command)
+- **Linux:** Run [`./start-repoatlas.sh`](./start-repoatlas.sh)
+
+It verifies Node.js ≥ 20, starts the local server on `127.0.0.1` (automatically picking a free port if `4173` is busy), and opens RepoAtlas cleanly in a standalone desktop-style app window.
+
+### Option 2 — Install as a Desktop App via Browser (PWA)
+Once running on `http://localhost:4173`, click the **Install RepoAtlas** icon in Chrome or Microsoft Edge's address bar to add a native desktop shortcut (0 MB overhead, no OS security warnings).
+
+### Option 3 — Terminal / Instant Run via `npx`
+Run straight from GitHub without manually installing dependencies:
+```bash
+npx github:bmubook/repo-atlas
+```
+Or clone locally and start:
+```bash
+git clone https://github.com/bmubook/repo-atlas.git
+cd repo-atlas
+node server.js
+```
+Then open:
+```text
+http://localhost:4173
+```
+
+---
+
+## 30-Second Setup & Bundled Demo Mode
+
+1. **Try Immediately Without an API Key:** Click **Explore demo workspace first (no API key needed)** on the welcome screen to inspect the bundled 5-project `demo-workspace/`, test BPE token sizing, folder breakdown, and zero-token template export right away.
+2. **Connect SubQ Savant 1.4 (BYOK):** Click **Open SubQ API Keys (`https://console.subq.ai/api-keys`)**, create a named key (`Create New API Key`), paste it into RepoAtlas, and click **Test connection & continue**. Keys are saved locally in `.env` (git-ignored, `0600` permissions on POSIX) or session memory only.
+3. **Connect GitHub (Optional):**
+   - Click **Create GitHub Token (pre-filled)** (`repo` + `read:user` scopes), paste your token to inventory public, private, and archived repos — or authenticate once with `gh auth login`,
+   - Or fetch public repos by username or inspect a single repository URL with no token required.
+
+---
+
+## Core Capabilities
+
+- **Cross-Platform Local & IDE Discovery (`src/discovery.js`):**
+  - **Smart Auto-Detect:** Reads workspace histories from Antigravity, Cursor, VS Code, Windsurf, Claude Code (`.claude.json` & transcripts), Git safe-directories, and common developer folders across Windows, macOS, and Linux.
+  - **Live Full-PC Scan (All Drives):** Non-blocking breadth-first scan with per-drive progress, live path indicator, instant **Stop & keep results**, and OS-aware skipping (`node_modules`, `.venv`, `~/Library`, system directories).
+  - **Folder Breakdown & Slice Sorter:** Inspect oversized monorepos folder-by-folder and exclude archives/backups to stay under Savant's 4M window.
+- **Zero-RAG Context Packer & Auto-Split 4M (`src/packer.js`):**
+  - Accurate BPE token estimation, fair water-filling per-project token allocation, and one-click **Auto-Split (≤ 3.5M)** batch execution that keeps duplicate twins together and merges unified results.
+- **4 Lenses on Savant Prompt Cache (`src/savant.js`):**
+  - **Portfolio Intelligence** (readiness, true vs. stubbed features, cloud bindings, blockers),
+  - **Reusable Templates & Copy Comparison** (duplicate verdicts + salvageable utilities),
+  - **Deep Security & Bug Audit** (run on full cache or target any single repository directly inside the **Deep Audit** tab),
+  - **Production & Launch Readiness** + **Follow-Up Cached Chat** (`$0.01 / 1M` cached tokens) with live SSE streaming telemetry.
+- **Interactive SVG Architecture Map + Reusable Template Exporter (`src/templates.js`):**
+  - Zoomable multi-layer graph linking projects, AI tools, and shared modules, plus one-click export to `exported-templates/` with inline secret redaction and a ready-to-paste `SONNET_HANDOFF_PROMPT.md`.
+- **Persistent Disk Reports:**
+  - Automatically saves the latest portfolio & Deep X-Ray analyses into `reports/` so a browser refresh never loses your work (**Load last saved report**), plus **Markdown (`.md`)** and **JSON (`.json`)** exports.
+- **Accessible & Multilingual (WCAG 2.2 AAA + i18n):**
+  - Light (default), Auto (device), and Dark themes with ≥ 7:1 text contrast, full keyboard navigation, screen-reader support, and full LTR/RTL localization in **English**, **العربية**, **Français**, and **Español**.
+
+---
+
+## Security & Privacy Architecture
+
+- **100% Local Processing:** Runs exclusively on `127.0.0.1` with DNS-rebinding (`Host`) verification across all API routes, strict same-port `Origin` / `Sec-Fetch-Site` CSRF protection, `X-Frame-Options: DENY`, and `frame-ancestors 'none'`.
+- **Automatic Local Secret Redaction (`src/packer.js` & `src/templates.js`):** Automatically skips `.env*`, `.dev.vars*`, `secrets/`, `.npmrc`, `.pem`/`.key`/`.jks`/`.keystore`, and scrubs `sk-`, `subq_`, `ghp_`/`github_pat_`/`ghs_`/`ghr_`, `AKIA...`, JWTs, PEM private keys, and DB/HTTP URLs containing credentials *before* any payload reaches Savant or exported templates.
+- **Strict Path & Command Safety:** Git clone URLs are strictly derived from validated `owner/repo` slugs (with `--`, `protocol.file.allow=never`, empty `core.hooksPath`, and `https://github.com/`-scoped auth headers); symlinks and UNC network paths are rejected.
+
+---
+
+## CLI Usage
+
+```bash
+# Start web dashboard (default: opens browser cleanly)
+node cli.js start [--port 4173] [--app] [--no-open]
+
+# Discover local AI-built projects
+node cli.js discover
+node cli.js discover ./demo-workspace --json
+
+# Reconcile GitHub account repos with local folders
+node cli.js github [username]
+
+# Run Portfolio Brain from terminal
+node cli.js portfolio ./demo-workspace --effort low --lang en
+
+# Run Deep X-Ray audit on a single repository
+node cli.js inspect ./demo-workspace/pulse-api --effort high
+```
+
+---
+
+## Verification
+
+Run the automated test suite (`0` external dependencies):
+```bash
+npm test
+```
+
+## License
+
+Released under the [MIT License](./LICENSE).

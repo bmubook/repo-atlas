@@ -1,0 +1,10 @@
+{
+  "name": "pulse-api",
+  "version": "1.2.0",
+  "description": "Core telemetry & export backend API for Pulse.",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js"
+  }
+}

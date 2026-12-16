@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="en" dir="ltr" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#1d4ed8" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="description" content="RepoAtlas — a zero-RAG portfolio brain that analyzes all your projects at once with SubQ Savant 1.4." />
+  <title>RepoAtlas — Portfolio brain for AI-built projects</title>
+
+  <!-- Apply saved theme + language direction before first paint (default: light). -->
+  <script>
+    (function () {
+      var d = document.documentElement;
+      try {
+        var mode = localStorage.getItem('ra-theme') || 'light';
+        var dark = mode === 'dark' || (mode === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        d.setAttribute('data-theme', dark ? 'dark' : 'light');
+        d.setAttribute('data-theme-mode', mode);
+        var l = localStorage.getItem('ra-lang') || 'en';
+        d.lang = l;
+        d.dir = ['ar', 'he', 'fa', 'ur'].indexOf(l) > -1 ? 'rtl' : 'ltr';
+      } catch (e) { d.setAttribute('data-theme', 'light'); }
+    })();
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Tajawal:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main" data-i18n="skip.main">Skip to main content</a>
+
+  <div class="app-shell">
+    <!-- ================= Header ================= -->
+    <header class="topbar card-surface" role="banner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <circle cx="16" cy="6" r="3.2" /><circle cx="6" cy="24" r="3.2" /><circle cx="26" cy="24" r="3.2" />
+            <path d="M14.4 8.8 7.6 21.2M17.6 8.8l6.8 12.4M9.2 24h13.6" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">Repo<span>Atlas</span></div>
+          <div class="brand-sub" data-i18n="brand.sub">Zero-RAG multi-repo &amp; AI-tool portfolio brain</div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span class="status-chip" id="savantStatusBadge" role="status">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="savantStatusText">SubQ Savant 1.4 · 4M context</span>
+        </span>
+        <span class="status-chip hidden" id="githubStatusBadge" role="status">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="githubStatusText">GitHub</span>
+        </span>
+
+        <div class="field-inline">
+          <label for="langSelect" class="sr-only" data-i18n="header.language">Language</label>
+          <svg class="field-ico" aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+          <select id="langSelect" class="select select-compact" autocomplete="off"></select>
+        </div>
+
+        <div class="field-inline">
+          <label for="themeSelect" class="sr-only" data-i18n="header.theme">Theme</label>
+          <svg class="field-ico" aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9c0-.5-.1-1-.2-1.4A5 5 0 0 1 13.4 3.2 9.2 9.2 0 0 0 12 3z"/></svg>
+          <select id="themeSelect" class="select select-compact" autocomplete="off">
+            <option value="light" data-i18n="theme.light">Light</option>
+            <option value="auto" data-i18n="theme.auto">Auto (device)</option>
+            <option value="dark" data-i18n="theme.dark">Dark</option>
+          </select>
+        </div>
+
+        <button class="btn btn-outline" id="btnOpenSettings" type="button" aria-haspopup="dialog">
+          <span id="keyStatusDot" class="status-dot missing" aria-hidden="true"></span>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M16 7l3 3M14 9l2 2"/></svg>
+          <span data-i18n="header.apiSettings">SubQ API &amp; GitHub</span>
+        </button>
+      </div>
+    </header>
+
+    <main id="main" tabindex="-1">
+      <!-- ================= Stage 1: Mandatory SubQ API Gate ================= -->
+      <section class="stage-shell" id="stageApiGate" aria-labelledby="gateTitle" hidden>
+        <div class="stage-stepper" role="list" aria-label="Setup steps">
+          <span class="stage-pill active" role="listitem" aria-current="step" data-i18n="gate.step1">1. SubQ API</span>
+          <span class="stage-pill" role="listitem" data-i18n="gate.step2">2. Project source</span>
+          <span class="stage-pill" role="listitem" data-i18n="gate.step3">3. Analyze</span>
+        </div>
+
+        <div class="gate-card card-surface">
+          <div class="byok-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M16 7l3 3M14 9l2 2"/></svg>
+          </div>
+          <h1 id="gateTitle" data-i18n="gate.title">Connect SubQ Savant API to start</h1>
+          <p class="gate-desc" data-i18n="gate.desc">RepoAtlas is powered by SubQ Savant 1.4’s 4M-token context window. Paste your SUBQ_API_KEY below — we verify the connection first before unlocking your workspace.</p>
+
+          <ul class="hero-stats gate-stats" role="list">
+            <li class="hero-stat"><b>4M</b><span data-i18n="hero.stat.ctx">tokens of context</span></li>
+            <li class="hero-stat"><b>0</b><span data-i18n="hero.stat.rag">RAG or chunking</span></li>
+            <li class="hero-stat"><b>$0.01</b><span data-i18n="hero.stat.cache">per 1M cached tokens</span></li>
+          </ul>
+
+          <form class="gate-form" id="gateKeyForm" autocomplete="off">
+            <label class="field-label" for="gateSubqKey" data-i18n="byok.label">SubQ API key</label>
+            <input type="password" id="gateSubqKey" class="input input-code" placeholder="SUBQ_API_KEY" autocomplete="off" spellcheck="false" />
+
+            <label class="checkbox-row" for="gatePersistEnv">
+              <input type="checkbox" id="gatePersistEnv" checked />
+              <span data-i18n="settings.persist">Save keys locally in .env (automatically git-ignored)</span>
+            </label>
+
+            <div id="gateFeedback" class="modal-feedback hidden" role="status" aria-live="polite"></div>
+
+            <button class="btn btn-primary btn-lg" id="btnGateConnect" type="submit" data-i18n="gate.connectBtn">Test connection &amp; continue</button>
+            <button class="btn btn-outline" id="btnGateExploreDemo" type="button" data-i18n="gate.exploreDemoBtn">Explore demo workspace first (no API key needed)</button>
+          </form>
+
+          <div class="gate-help">
+            <div class="gate-help-head">
+              <strong data-i18n="gate.howTitle">How to get your SubQ API key</strong>
+              <a class="btn btn-outline btn-sm" href="https://console.subq.ai/api-keys" target="_blank" rel="noopener noreferrer" data-i18n="gate.openConsole">Open SubQ API Keys (console.subq.ai/api-keys) ↗</a>
+            </div>
+            <ol class="mini-list">
+              <li data-i18n="gate.how1">Open console.subq.ai/api-keys and sign in (or create an account).</li>
+              <li data-i18n="gate.how2">Click Create New API Key, enter a Key Name (e.g. RepoAtlas), create the key, and copy it right away before closing.</li>
+              <li data-i18n="gate.how3">Paste the key above and click Test connection &amp; continue.</li>
+            </ol>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= Stage 2: Choose ONE Source ================= -->
+      <section class="stage-shell stage-wide" id="stageSourcePicker" aria-labelledby="chooseTitle" hidden>
+        <div class="stage-stepper" role="list" aria-label="Setup steps">
+          <span class="stage-pill done" role="listitem" data-i18n="gate.step1">1. SubQ API</span>
+          <span class="stage-pill active" role="listitem" aria-current="step" data-i18n="gate.step2">2. Project source</span>
+          <span class="stage-pill" role="listitem" data-i18n="gate.step3">3. Analyze</span>
+        </div>
+
+        <div class="choose-head">
+          <h1 id="chooseTitle" data-i18n="choose.title">Where are the projects you want to analyze?</h1>
+          <p class="hint" data-i18n="choose.desc">Choose one source at a time to keep your workspace clean and focused. You can switch sources anytime.</p>
+        </div>
+
+        <div class="source-choice-grid">
+          <article class="source-choice-card card-surface">
+            <span class="source-choice-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            </span>
+            <h2 data-i18n="choose.localTitle">Local projects on this PC</h2>
+            <p data-i18n="choose.localDesc">Auto-detect Antigravity, Cursor, Claude Code and VS Code folders, scan drives live, catch duplicate copies, and export reusable templates.</p>
+            <button class="btn btn-primary" id="btnChooseLocal" type="button" data-i18n="choose.localBtn">Use local projects</button>
+          </article>
+
+          <article class="source-choice-card card-surface">
+            <span class="source-choice-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.5 7.5 12 15.5M15.5 7.5 12 15.5"/></svg>
+            </span>
+            <h2 data-i18n="choose.githubTitle">GitHub repositories</h2>
+            <p data-i18n="choose.githubDesc">Inventory your public, private and archived GitHub repos, pack them into Savant’s 4M window, and audit readiness and architecture.</p>
+            <span class="gh-pill hidden" id="pickerGithubStatus"></span>
+            <button class="btn btn-secondary" id="btnChooseGithub" type="button" data-i18n="choose.githubBtn">Use GitHub repositories</button>
+          </article>
+        </div>
+      </section>
+
+      <!-- ================= Stage 2b: GitHub Setup (3 clear options) ================= -->
+      <section class="stage-shell stage-wide" id="stageGithubSetup" aria-labelledby="ghSetupTitle" hidden>
+        <div class="stage-stepper" role="list" aria-label="Setup steps">
+          <span class="stage-pill done" role="listitem" data-i18n="gate.step1">1. SubQ API</span>
+          <span class="stage-pill active" role="listitem" aria-current="step" data-i18n="ghSetup.step">2. GitHub setup</span>
+          <span class="stage-pill" role="listitem" data-i18n="gate.step3">3. Analyze</span>
+        </div>
+
+        <div class="gh-setup-head">
+          <div class="choose-head">
+            <h1 id="ghSetupTitle" data-i18n="ghSetup.title">How would you like to load GitHub repositories?</h1>
+            <p class="hint" data-i18n="ghSetup.desc">Connect your full account (public + private), fetch public repos by username, or paste a specific repository URL.</p>
+          </div>
+          <button class="btn btn-outline btn-sm" id="btnBackToSourcePicker" type="button" data-i18n="ghSetup.back">Back to source selection</button>
+        </div>
+
+        <div id="ghSetupFeedback" class="modal-feedback hidden" role="status" aria-live="polite"></div>
+
+        <div class="gh-setup-grid">
+          <!-- Option 1: Full account -->
+          <article class="gh-setup-card gh-setup-card-wide card-surface">
+            <div class="gh-setup-card-head">
+              <h2><span data-i18n="ghSetup.opt1Title">Connect your full GitHub account</span></h2>
+              <span class="gh-pill hidden" id="ghSetupConnStatus"></span>
+            </div>
+            <p class="hint" style="margin:0" data-i18n="ghSetup.opt1Desc">Fetch all your public, private and archived repositories.</p>
+
+            <div class="template-actions">
+              <button class="btn btn-primary hidden" id="btnGhFetchMyAccount" type="button" data-i18n="ghSetup.fetchMyRepos">Fetch my repositories &amp; continue</button>
+            </div>
+
+            <details class="possible-details" id="ghSetupTokenDetails" open>
+              <summary data-i18n="ghSetup.changeTokenSummary">Replace saved GitHub token or view setup instructions</summary>
+              <div class="input-row" style="margin-block-start:10px">
+                <label class="sr-only" for="ghSetupTokenInput" data-i18n="ghSetup.tokenLabel">GitHub Personal Access Token</label>
+                <input type="password" id="ghSetupTokenInput" class="input input-code" placeholder="ghp_... / github_pat_..." autocomplete="off" spellcheck="false" />
+                <button class="btn btn-secondary" id="btnGhSaveTokenAndFetch" type="button" data-i18n="ghSetup.saveTokenBtn">Connect token &amp; fetch my repos</button>
+              </div>
+              <label class="checkbox-row" for="ghSetupPersistEnv" style="margin-block-start:2px">
+                <input type="checkbox" id="ghSetupPersistEnv" checked />
+                <span data-i18n="settings.persist">Save keys locally in .env (automatically git-ignored)</span>
+              </label>
+
+              <div class="gate-help" style="margin-block-start:10px">
+                <div class="gate-help-head">
+                  <strong data-i18n="ghSetup.howTitle">How to connect your GitHub account</strong>
+                  <a class="btn btn-outline btn-sm" href="https://github.com/settings/tokens/new?description=RepoAtlas&amp;scopes=repo,read:user" target="_blank" rel="noopener noreferrer" data-i18n="ghSetup.openTokenLink">Create GitHub Token (pre-filled) ↗</a>
+                </div>
+                <ol class="mini-list">
+                  <li data-i18n="ghSetup.how1">Click the link above to open GitHub’s token page (Note "RepoAtlas" and repo / read:user scopes are pre-selected).</li>
+                  <li data-i18n="ghSetup.how2">Scroll down, click Generate token, and copy the ghp_… token immediately.</li>
+                  <li data-i18n="ghSetup.how3">Paste the token above and click Connect token &amp; fetch my repos (or run "gh auth login" once in terminal).</li>
+                </ol>
+              </div>
+            </details>
+          </article>
+
+          <!-- Option 2: Public username -->
+          <article class="gh-setup-card card-surface">
+            <h2 data-i18n="ghSetup.opt2Title">Public repositories by username</h2>
+            <p class="hint" style="margin:0" data-i18n="ghSetup.opt2Desc">No login or token needed — loads public repos of any GitHub account.</p>
+            <label class="sr-only" for="ghSetupUsername" data-i18n="ghSetup.usernameLabel">GitHub username</label>
+            <input type="text" id="ghSetupUsername" class="input input-code" data-i18n-placeholder="ghSetup.usernamePlaceholder" placeholder="e.g. octocat" autocomplete="username" spellcheck="false" />
+            <button class="btn btn-secondary" id="btnGhFetchPublicUser" type="button" data-i18n="ghSetup.fetchPublicBtn">Fetch public repos &amp; continue</button>
+          </article>
+
+          <!-- Option 3: Direct repository URL -->
+          <article class="gh-setup-card card-surface">
+            <h2 data-i18n="ghSetup.opt3Title">Specific repository URL</h2>
+            <p class="hint" style="margin:0" data-i18n="ghSetup.opt3Desc">Paste any GitHub repository URL or owner/repo to inspect it right away.</p>
+            <label class="sr-only" for="ghSetupRepoUrl" data-i18n="ghSetup.repoUrlLabel">Repository URL or owner/repo</label>
+            <input type="text" id="ghSetupRepoUrl" class="input input-code" data-i18n-placeholder="ghSetup.repoPlaceholder" placeholder="https://github.com/owner/repo or owner/repo" autocomplete="off" spellcheck="false" />
+            <button class="btn btn-secondary" id="btnGhFetchSingleRepo" type="button" data-i18n="ghSetup.addRepoBtn">Load repository &amp; continue</button>
+          </article>
+        </div>
+      </section>
+
+      <!-- ================= Stage 3: Focused Workspace (one source at a time) ================= -->
+      <section id="workspaceSection" hidden>
+        <h1 class="sr-only" data-i18n="brand.workspaceHeading">RepoAtlas Workspace</h1>
+        <div class="workspace-mode-bar card-surface" id="workspaceModeBar">
+          <div class="workspace-mode-info">
+            <span class="badge" id="activeSourceBadge"></span>
+          </div>
+          <div class="workspace-mode-info">
+            <button class="btn btn-outline btn-sm hidden" id="btnLoadLatestReport" type="button" data-i18n="export.loadLatest">Load last saved report</button>
+            <button class="btn btn-secondary btn-sm hidden" id="btnReopenGhSetup" type="button" data-i18n="ghSetup.reopenBtn">GitHub options</button>
+            <button class="btn btn-outline btn-sm" id="btnSwitchSource" type="button" data-i18n="mode.switch">Switch source</button>
+          </div>
+        </div>
+
+        <div class="workspace-grid">
+          <aside class="sidebar" data-i18n-aria-label="src.controls" aria-label="Project source and analysis controls">
+            <!-- Step 1 -->
+            <section class="card card-surface" aria-labelledby="h-src">
+              <div class="card-header">
+                <div class="card-title"><span class="step-no" id="stepNo1" aria-hidden="true">1</span><h2 id="h-src" data-i18n="src.title">Project sources</h2></div>
+              </div>
+
+            <div id="paneLocal">
+              <div class="btn-stack">
+                <button class="btn btn-accent" id="btnLoadDemo" type="button">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg>
+                  <span data-i18n="src.loadDemo">Load demo workspace (5 projects)</span>
+                </button>
+                <button class="btn btn-secondary" id="btnAutoDetect" type="button">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+                  <span data-i18n="src.autoDetect">Smart auto-detect (AI apps &amp; workspaces)</span>
+                </button>
+                <button class="btn btn-secondary" id="btnFullPcScan" type="button">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg>
+                  <span data-i18n="src.fullPcScan">Full PC scan (all drives)</span>
+                </button>
+              </div>
+
+              <div class="drive-picker hidden" id="drivePickerRow">
+                <span class="drive-picker-label" data-i18n="scan.drivesLabel">Drives to scan</span>
+                <div class="drive-picker-list" id="drivePicker"></div>
+              </div>
+
+              <div class="scan-progress hidden" id="scanProgressPanel" role="status" aria-live="polite">
+                <div class="scan-progress-head">
+                  <strong id="scanProgressTitle" data-i18n="scan.title">Live PC scan progress</strong>
+                  <button class="btn btn-secondary btn-cancel" id="btnStopFullScan" type="button" data-i18n="scan.stopKeep">Stop &amp; keep results</button>
+                </div>
+                <div class="drive-pills" id="scanDrivePills"></div>
+                <div class="scan-live-path" id="scanLivePath"></div>
+                <div class="scan-live-stats" id="scanLiveStats"></div>
+              </div>
+
+              <p class="hint hidden" id="scanSummary" role="status"></p>
+              <div class="suggested-roots" id="suggestedRoots"></div>
+
+              <label class="field-label" for="customRootInput" data-i18n="src.customPathLabel">Custom projects folder</label>
+              <div class="input-row">
+                <input type="text" id="customRootInput" class="input input-code" data-i18n-placeholder="src.customPath" placeholder="e.g. C:\Users\me\Projects" autocomplete="off" spellcheck="false" />
+                <button class="btn btn-outline" id="btnBrowseFolder" type="button" data-i18n="src.browse">Browse…</button>
+                <button class="btn btn-secondary" id="btnScanCustom" type="button" data-i18n="src.scan">Scan</button>
+              </div>
+            </div>
+
+            <div id="paneGithub" hidden>
+              <span class="gh-pill hidden" id="wsGithubConnStatus" style="margin-block-end:8px"></span>
+              <label class="field-label" for="ghUsernameInput" data-i18n="src.ghUserLabel">GitHub username</label>
+              <div class="input-row">
+                <input type="text" id="ghUsernameInput" class="input" data-i18n-placeholder="src.ghUser" placeholder="Leave blank to use your signed-in account" autocomplete="username" spellcheck="false" />
+                <button class="btn btn-secondary" id="btnFetchGithub" type="button" data-i18n="src.fetch">Fetch</button>
+              </div>
+              <label class="field-label" for="ghQuickRepoUrl" data-i18n="ghSetup.opt3Title">Specific repository URL</label>
+              <div class="input-row">
+                <input type="text" id="ghQuickRepoUrl" class="input input-code" data-i18n-placeholder="ghSetup.repoPlaceholder" placeholder="https://github.com/owner/repo or owner/repo" autocomplete="off" spellcheck="false" />
+                <button class="btn btn-outline" id="btnAddSingleRepo" type="button" data-i18n="src.fetch">Fetch</button>
+              </div>
+              <p class="hint" id="ghAuthHint" data-i18n="src.ghHint">Works with your own account through GITHUB_TOKEN or the gh CLI (public, private and archived), matched against folders on this device.</p>
+              <p class="hint hidden" id="ghSummary" role="status"></p>
+            </div>
+          </section>
+
+          <!-- Step 2 -->
+          <section class="card card-surface" aria-labelledby="h-disc">
+            <div class="card-header">
+              <div class="card-title"><span class="step-no" id="stepNo2" aria-hidden="true">2</span><h2 id="h-disc" data-i18n="disc.title">Discovered projects</h2></div>
+              <span class="badge" id="selectedCountBadge" role="status">0</span>
+            </div>
+
+            <div class="chip-row" id="aiFilterChips" role="group" data-i18n-aria-label="disc.filter" aria-label="Filter by AI tool"></div>
+
+            <div class="select-actions">
+              <button class="link-btn" id="btnSelectAll" type="button" data-i18n="disc.selectAll">Select all</button>
+              <button class="link-btn" id="btnSelectNone" type="button" data-i18n="disc.selectNone">Clear selection</button>
+              <button class="link-btn hidden" id="btnSelectNewestOnly" type="button" data-i18n="disc.newestOnly">Newest copies only</button>
+              <button class="link-btn hidden" id="btnAuditDuplicates" type="button" data-i18n="disc.auditDuplicates">Audit duplicates with Savant</button>
+            </div>
+
+            <div class="project-list" id="projectChecklist">
+              <div class="empty-mini" data-i18n="disc.none">Choose “Load demo workspace”, “Smart auto-detect”, or “Full PC scan” to begin.</div>
+            </div>
+
+            <div class="gh-list" id="ghRepoList" hidden>
+              <div class="empty-mini" data-i18n="disc.ghNone">Click “Fetch” in step 1 to load your GitHub repositories.</div>
+            </div>
+
+            <details class="possible-details" id="possibleDetails" hidden>
+              <summary id="possibleSummary"></summary>
+              <div class="project-list" id="possibleChecklist"></div>
+            </details>
+          </section>
+
+          <!-- Step 3 -->
+          <section class="card card-surface" aria-labelledby="h-gauge">
+            <div class="card-header">
+              <div class="card-title"><span class="step-no" id="stepNo3" aria-hidden="true">3</span><h2 id="h-gauge" data-i18n="gauge.title">Savant context window</h2></div>
+              <span class="badge badge-mono" id="packTokensBadge">0</span>
+            </div>
+
+            <div class="gauge-track" role="progressbar" id="gaugeTrack" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-i18n-aria-label="gauge.aria" aria-label="Share of the 4,194,304-token context window in use">
+              <div class="gauge-fill" id="gaugeFill" style="width: 0%"></div>
+            </div>
+            <div class="gauge-meta">
+              <span id="gaugePctText">0%</span>
+              <span id="redactionBadge" class="redact-pill">0</span>
+            </div>
+
+            <div class="batch-banner hidden" id="batchBanner" role="status">
+              <span id="batchBannerText"></span>
+              <div class="batch-banner-actions">
+                <button class="btn btn-secondary btn-sm" id="btnAutoSplit" type="button" data-i18n="batch.autoSplit">Auto-split (4M)</button>
+                <button class="btn btn-outline btn-sm" id="btnBatchNewestOnly" type="button" data-i18n="disc.newestOnly">Newest copies only</button>
+              </div>
+            </div>
+
+            <div class="batch-panel hidden" id="batchPlanPanel">
+              <div class="batch-panel-head">
+                <strong id="batchPlanTitle"></strong>
+                <button class="btn btn-primary btn-sm" id="btnRunAllBatches" type="button" data-i18n="batch.runAll">Run all batches &amp; merge</button>
+              </div>
+              <div class="batch-plan-list" id="batchPlanList"></div>
+            </div>
+
+            <div class="effort-row">
+              <label for="lensSelect" data-i18n="lens.label">Analysis focus</label>
+              <select id="lensSelect" class="select">
+                <option value="catalog" selected data-i18n="lens.catalog">Portfolio intelligence (products, platforms &amp; bindings)</option>
+                <option value="templates" data-i18n="lens.templates">Reusable templates &amp; copy comparison</option>
+                <option value="audit" data-i18n="lens.audit">Security, bugs &amp; code audit (separate)</option>
+                <option value="launch" data-i18n="lens.launch">Production &amp; launch readiness</option>
+              </select>
+            </div>
+
+            <div class="effort-row">
+              <label for="effortSelect" data-i18n="effort.label">Reasoning depth</label>
+              <select id="effortSelect" class="select">
+                <option value="low" selected data-i18n="effort.low">Fast (low)</option>
+                <option value="high" data-i18n="effort.high">Deep (high)</option>
+              </select>
+            </div>
+
+            <div class="btn-stack">
+              <button class="btn btn-primary btn-lg" id="btnRunPortfolio" type="button" aria-describedby="runHint">
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2A2.5 2.5 0 0 0 7 4.5v.3A3 3 0 0 0 5 8a3 3 0 0 0 1 2.2A3.5 3.5 0 0 0 5 13a3.5 3.5 0 0 0 2.5 3.3A3 3 0 0 0 12 19V4.5A2.5 2.5 0 0 0 9.5 2zM14.5 2A2.5 2.5 0 0 1 17 4.5v.3A3 3 0 0 1 19 8a3 3 0 0 1-1 2.2 3.5 3.5 0 0 1 1 2.8 3.5 3.5 0 0 1-2.5 3.3A3 3 0 0 1 12 19"/></svg>
+                <span id="runPortfolioLabel">Run portfolio brain on selection</span>
+              </button>
+              <button class="btn btn-outline" id="btnRunSingleXray" type="button">
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg>
+                <span data-i18n="run.xray">Deep X-ray &amp; map of one project</span>
+              </button>
+            </div>
+            <p class="run-hint" id="runHint" role="status" data-i18n="run.hint">Select at least one project in step 2 to continue.</p>
+          </section>
+        </aside>
+
+        <!-- ============ Results ============ -->
+        <section class="main-panel card-surface" id="results" aria-labelledby="h-results" tabindex="-1">
+          <h2 id="h-results" class="sr-only" data-i18n="tabs.label">Results</h2>
+          <div class="main-tabs" role="tablist" id="mainTabs" data-i18n-aria-label="tabs.label" aria-label="Results">
+            <button class="tab-btn" role="tab" id="tab-btn-board" aria-controls="tab-board" data-pane="tab-board" type="button" data-i18n="tab.board">Portfolio board</button>
+            <button class="tab-btn" role="tab" id="tab-btn-cross" aria-controls="tab-cross" data-pane="tab-cross" type="button" data-i18n="tab.cross">Cross-repo insights</button>
+            <button class="tab-btn" role="tab" id="tab-btn-map" aria-controls="tab-map" data-pane="tab-map" type="button" data-i18n="tab.map">Architecture map</button>
+            <button class="tab-btn" role="tab" id="tab-btn-findings" aria-controls="tab-findings" data-pane="tab-findings" type="button" data-i18n="tab.findings">Deep audit</button>
+            <button class="tab-btn" role="tab" id="tab-btn-templates" aria-controls="tab-templates" data-pane="tab-templates" type="button" data-i18n="tab.templates">Reusable templates</button>
+            <button class="tab-btn" role="tab" id="tab-btn-chat" aria-controls="tab-chat" data-pane="tab-chat" type="button" data-i18n="tab.chat">Cached chat</button>
+          </div>
+
+          <div class="loading-bar hidden" id="loadingBar" role="status" aria-live="polite">
+            <div class="loading-top">
+              <div class="spinner" aria-hidden="true"></div>
+              <span id="loadingText" class="loading-msg"></span>
+              <span id="loadingTimer" class="loading-timer" dir="ltr">00:00</span>
+              <button class="btn btn-secondary btn-cancel" id="btnCancelRequest" type="button" data-i18n="loading.cancel">Cancel</button>
+            </div>
+            <div class="loading-sub hidden" id="loadingSub"></div>
+            <div class="loading-progress-track" aria-hidden="true">
+              <div class="loading-progress-fill" id="loadingProgressFill"></div>
+            </div>
+          </div>
+          <div class="error-bar hidden" id="errorBar" role="alert"></div>
+          <div class="warning-bar hidden" id="warningBar" role="status"></div>
+          <div class="telemetry-strip hidden" id="telemetryStrip"></div>
+          <div class="cached-lens-bar hidden" id="cachedLensBar" role="group" data-i18n-aria-label="lens.cachedHint" aria-label="Run on Prompt Cache:"></div>
+          <div class="export-bar hidden" id="exportResultsBar" role="group" data-i18n-aria-label="export.label" aria-label="Export report">
+            <span class="cached-lens-label" data-i18n="export.label">Export report:</span>
+            <button class="btn btn-secondary btn-sm" id="btnExportMd" type="button" data-i18n="export.md">Download Markdown (.md)</button>
+            <button class="btn btn-secondary btn-sm" id="btnExportJson" type="button" data-i18n="export.json">Download JSON (.json)</button>
+            <button class="btn btn-outline btn-sm" id="btnSaveReportDisk" type="button" data-i18n="export.saveDisk">Save to reports/ folder</button>
+            <span class="hint hidden" id="exportFeedback" style="margin:0" role="status"></span>
+          </div>
+
+          <!-- Board -->
+          <div class="tab-pane" id="tab-board" role="tabpanel" aria-labelledby="tab-btn-board" tabindex="0">
+            <dl class="kpi-grid" id="kpiGrid">
+              <div class="kpi-card"><dt class="kpi-label" data-i18n="kpi.total">Total projects</dt><dd class="kpi-value" id="kpiTotal">—</dd></div>
+              <div class="kpi-card kpi-ready"><dt class="kpi-label" data-i18n="kpi.ready">Ready to ship</dt><dd class="kpi-value" id="kpiReady">—</dd></div>
+              <div class="kpi-card kpi-incomplete"><dt class="kpi-label" data-i18n="kpi.incomplete">Incomplete</dt><dd class="kpi-value" id="kpiIncomplete">—</dd></div>
+              <div class="kpi-card kpi-dead"><dt class="kpi-label" data-i18n="kpi.dead">Dead / archived</dt><dd class="kpi-value" id="kpiDead">—</dd></div>
+              <div class="kpi-card kpi-score"><dt class="kpi-label" data-i18n="kpi.score">Portfolio score</dt><dd class="kpi-value" id="kpiScore">—</dd></div>
+            </dl>
+
+            <div class="summary-box hidden" id="portfolioSummaryBox"></div>
+
+            <div class="filter-bar hidden" id="boardFilterBar" role="group" data-i18n-aria-label="filter.status" aria-label="Filter by status"></div>
+            <div class="cards-grid" id="portfolioCards"></div>
+          </div>
+
+          <!-- Cross -->
+          <div class="tab-pane" id="tab-cross" role="tabpanel" aria-labelledby="tab-btn-cross" tabindex="0" hidden>
+            <div id="dupGroupsSection" class="dup-groups-section hidden"></div>
+            <div class="cards-grid" id="crossRepoContainer"></div>
+          </div>
+
+          <!-- Map -->
+          <div class="tab-pane" id="tab-map" role="tabpanel" aria-labelledby="tab-btn-map" tabindex="0" hidden>
+            <div class="map-toolbar">
+              <span id="mapModeLabel" class="badge"></span>
+              <div class="map-zoom-controls" role="group" data-i18n-aria-label="map.zoomControls" aria-label="Architecture map zoom controls">
+                <button class="btn btn-secondary btn-icon" id="btnZoomIn" type="button" data-i18n-aria-label="map.zoomIn" aria-label="Zoom in">+</button>
+                <button class="btn btn-secondary btn-icon" id="btnZoomOut" type="button" data-i18n-aria-label="map.zoomOut" aria-label="Zoom out">−</button>
+                <button class="btn btn-secondary" id="btnZoomReset" type="button" data-i18n="map.reset">Reset zoom</button>
+              </div>
+            </div>
+            <div class="map-layout">
+              <div class="svg-stage" id="svgStage" tabindex="0"></div>
+              <aside class="node-inspector" id="nodeInspector" aria-live="polite" data-i18n-aria-label="map.inspector" aria-label="Node details"></aside>
+            </div>
+            <details class="text-alt" id="mapTextAlt">
+              <summary data-i18n="map.textAlt">Text version of the diagram</summary>
+              <ul id="mapTextList"></ul>
+            </details>
+          </div>
+
+          <!-- Findings -->
+          <div class="tab-pane" id="tab-findings" role="tabpanel" aria-labelledby="tab-btn-findings" tabindex="0" hidden>
+            <div class="xray-picker-bar hidden" id="xrayPickerBar">
+              <label class="field-label" for="xrayProjectSelect" style="margin:0" data-i18n="xray.pickLabel">Choose a project for Deep X-Ray &amp; architecture map</label>
+              <div class="xray-picker-controls">
+                <select id="xrayProjectSelect" class="select"></select>
+                <button class="btn btn-primary" id="btnTabRunXray" type="button" data-i18n="xray.runSelected">Run Deep X-Ray &amp; map</button>
+              </div>
+            </div>
+            <div class="xray-header hidden" id="xrayHeader"></div>
+            <div class="filter-bar hidden" id="findingsFilterBar" role="group" data-i18n-aria-label="xray.filter" aria-label="Filter by severity"></div>
+            <div class="findings-list" id="findingsContainer"></div>
+            <div class="checklist-box hidden" id="shipChecklistBox"></div>
+          </div>
+
+          <!-- Templates -->
+          <div class="tab-pane" id="tab-templates" role="tabpanel" aria-labelledby="tab-btn-templates" tabindex="0" hidden>
+            <div id="templatesContainer" class="templates-wrap"></div>
+          </div>
+
+          <!-- Chat -->
+          <div class="tab-pane" id="tab-chat" role="tabpanel" aria-labelledby="tab-btn-chat" tabindex="0" hidden>
+            <div class="chat-shell">
+              <div class="chat-messages" id="chatMessages" role="log" aria-live="polite" tabindex="0"></div>
+              <div class="quick-prompts" id="quickPrompts" role="group" data-i18n-aria-label="chat.quick" aria-label="Suggested questions"></div>
+              <form class="chat-form" id="chatForm">
+                <label for="chatInput" class="sr-only" data-i18n="chat.label">Your question</label>
+                <input type="text" id="chatInput" class="input" data-i18n-placeholder="chat.placeholder" placeholder="Ask about vulnerabilities, missing features or reusable code…" autocomplete="off" />
+                <button class="btn btn-primary" type="submit" data-i18n="chat.send">Send</button>
+              </form>
+            </div>
+          </div>
+        </section>
+      </div>
+      </section>
+    </main>
+
+    <footer class="footer" role="contentinfo">
+      <span>RepoAtlas · <span data-i18n="footer.text">Built on SubQ Savant 1.4</span></span>
+      <span class="footer-tags" dir="ltr">#BuiltWithSavant #contest</span>
+    </footer>
+  </div>
+
+  <!-- ================= Settings dialog ================= -->
+  <div class="modal-backdrop" id="settingsModal" hidden>
+    <div class="modal card-surface" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="modal-header">
+        <h2 id="settingsTitle" data-i18n="settings.title">API key settings</h2>
+        <button class="btn btn-ghost btn-icon" id="btnCloseSettings" type="button" data-i18n-aria-label="settings.close" aria-label="Close settings">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="field-label-row">
+          <label class="field-label" for="modalSubqKey" data-i18n="settings.subq">SubQ Savant API key (SUBQ_API_KEY)</label>
+          <span class="workspace-mode-info">
+            <span class="gh-pill hidden" id="modalSubqStatus"></span>
+            <a class="link-inline" href="https://console.subq.ai/api-keys" target="_blank" rel="noopener noreferrer" data-i18n="settings.getKeyLink">Get a key from console.subq.ai/api-keys ↗</a>
+          </span>
+        </div>
+        <input type="password" id="modalSubqKey" class="input input-code" autocomplete="off" spellcheck="false" />
+
+        <div class="field-label-row">
+          <label class="field-label" for="modalGithubToken" data-i18n="settings.github">GitHub token (GITHUB_TOKEN) — optional</label>
+          <span class="workspace-mode-info">
+            <span class="gh-pill hidden" id="modalGithubStatus"></span>
+            <a class="link-inline" href="https://github.com/settings/tokens/new?description=RepoAtlas&amp;scopes=repo,read:user" target="_blank" rel="noopener noreferrer" data-i18n="settings.getGhTokenLink">Create GitHub token ↗</a>
+          </span>
+        </div>
+        <input type="password" id="modalGithubToken" class="input input-code" autocomplete="off" spellcheck="false" />
+
+        <label class="checkbox-row" for="modalPersistEnv">
+          <input type="checkbox" id="modalPersistEnv" checked />
+          <span data-i18n="settings.persist">Save keys locally in .env (automatically git-ignored)</span>
+        </label>
+
+        <div id="modalFeedback" class="modal-feedback hidden" role="status" aria-live="polite"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" id="btnClearSettings" type="button" data-i18n="settings.clear">Clear keys</button>
+        <button class="btn btn-secondary" id="btnTestSavant" type="button" data-i18n="settings.test">Test SubQ Savant 1.4</button>
+        <button class="btn btn-primary" id="btnSaveSettings" type="button" data-i18n="settings.save">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= Project folder breakdown / split dialog ================= -->
+  <div class="modal-backdrop" id="breakdownModal" hidden>
+    <div class="modal card-surface modal-wide" role="dialog" aria-modal="true" aria-labelledby="breakdownTitle">
+      <div class="modal-header">
+        <h2 id="breakdownTitle">Folder breakdown</h2>
+        <button class="btn btn-ghost btn-icon" id="btnCloseBreakdown" type="button" data-i18n-aria-label="common.close" aria-label="Close">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="hint" id="breakdownHint" data-i18n="split.hint">Uncheck backup/archive folders to shrink tokens, or run a focused X-ray on selected folders (≤ 3.5M).</p>
+        <div class="breakdown-list" id="breakdownList"></div>
+        <div id="breakdownSlicesWrap" class="hidden" style="margin-block-start:14px">
+          <strong id="breakdownSlicesTitle" data-i18n="split.slicesTitle">Auto folder slices (≤ 3.5M each)</strong>
+          <div class="batch-plan-list" id="breakdownSlicesList" style="margin-block-start:8px"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" id="btnCancelBreakdown" type="button" data-i18n="common.close">Close</button>
+        <button class="btn btn-primary" id="btnRunBreakdownSlice" type="button">X-ray selected folders</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

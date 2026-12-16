@@ -1,0 +1,9 @@
+{
+  "name": "legacy-billing",
+  "version": "0.9.4",
+  "description": "Deprecated billing microservice with reusable HMAC webhook verifier and exponential retry queue.",
+  "type": "module",
+  "scripts": {
+    "test": "echo \"legacy tests ok\""
+  }
+}

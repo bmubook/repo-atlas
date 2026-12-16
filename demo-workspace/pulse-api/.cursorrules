@@ -1,0 +1,2 @@
+Always validate JWT signatures via src/auth.js before exposing tenant endpoints.
+Keep route paths versioned under /api/v2.

@@ -1,0 +1,65 @@
+{
+  "name": "repo-atlas",
+  "version": "1.0.0",
+  "description": "Zero-RAG Multi-Repo & AI-Tool Portfolio Brain powered by SubQ Savant 1.4 (4M-token context + prompt caching).",
+  "type": "module",
+  "main": "server.js",
+  "bin": {
+    "repo-atlas": "./cli.js"
+  },
+  "files": [
+    "server.js",
+    "cli.js",
+    "Start-RepoAtlas.bat",
+    "Start-RepoAtlas.command",
+    "start-repoatlas.sh",
+    "src/",
+    "public/index.html",
+    "public/app.js",
+    "public/styles.css",
+    "public/manifest.json",
+    "public/favicon.svg",
+    "public/i18n/",
+    "demo-workspace/",
+    ".env.example",
+    "README.md",
+    "README.ar.md",
+    "README.fr.md",
+    "README.es.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node server.js",
+    "app": "node cli.js start --app",
+    "cli": "node cli.js",
+    "test": "node tests/verify.mjs"
+  },
+  "keywords": [
+    "subq",
+    "savant",
+    "contextmaxxing",
+    "zero-rag",
+    "prompt-caching",
+    "multi-repo",
+    "architecture",
+    "code-audit",
+    "cursor",
+    "claude-code",
+    "antigravity",
+    "github",
+    "portfolio",
+    "ai-tools"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bmubook/repo-atlas.git"
+  },
+  "homepage": "https://github.com/bmubook/repo-atlas#readme",
+  "bugs": {
+    "url": "https://github.com/bmubook/repo-atlas/issues"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
