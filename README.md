@@ -68,7 +68,7 @@ Traditional RAG / vector-chunked coding assistants fail on portfolio-wide reason
 Zero external `npm` dependencies. Requires only **[Node.js 20 or newer](https://nodejs.org/)**.
 
 ### Option 1 — 1-Click Desktop App Window (Recommended for Beginners)
-Download or clone the repository, then double-click the launcher for your OS:
+Download the ready-to-run package (**[`RepoAtlas-v1.0.0.zip`](https://github.com/bmubook/repo-atlas/releases/latest/download/RepoAtlas-v1.0.0.zip)** · [All Releases](https://github.com/bmubook/repo-atlas/releases/latest)), extract it, and double-click the launcher for your OS:
 - **Windows:** Double-click [`Start-RepoAtlas.bat`](./Start-RepoAtlas.bat)
 - **macOS:** Double-click [`Start-RepoAtlas.command`](./Start-RepoAtlas.command)
 - **Linux:** Run [`./start-repoatlas.sh`](./start-repoatlas.sh)

@@ -70,7 +70,7 @@
 لا يحتاج تثبيت أي مكتبات خارجية (`0 dependencies`) — يتطلب فقط **[Node.js 20 أو أحدث](https://nodejs.org/)**.
 
 ### الطريقة 1 — تشغيل بضغطة واحدة كنافذة تطبيق سطح مكتب (للمبتدئين)
-بعد تنزيل المجلد أو استنساخه، انقر نقراً مزدوجاً على الملف المناسب لنظامك:
+نزّل الحزمة الجاهزة للتشغيل (**[`RepoAtlas-v1.0.0.zip`](https://github.com/bmubook/repo-atlas/releases/latest/download/RepoAtlas-v1.0.0.zip)** · [صفحة الإصدارات](https://github.com/bmubook/repo-atlas/releases/latest)) وفك الضغط، ثم انقر نقراً مزدوجاً على الملف المناسب لنظامك:
 - **Windows:** ملف [`Start-RepoAtlas.bat`](./Start-RepoAtlas.bat)
 - **macOS:** ملف [`Start-RepoAtlas.command`](./Start-RepoAtlas.command)
 - **Linux:** ملف [`./start-repoatlas.sh`](./start-repoatlas.sh)

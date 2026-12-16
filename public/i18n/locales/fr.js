@@ -125,6 +125,8 @@ export default {
   'disc.all': 'Tous',
   'disc.selectAll': 'Tout sélectionner',
   'disc.selectNone': 'Effacer la sélection',
+  'disc.clearRescan': 'Effacer / Rescanner',
+  'disc.restoredNotice': '{n} projet(s) restauré(s) automatiquement depuis le cache. Cliquez sur « Effacer / Rescanner » pour relancer.',
   'disc.newestOnly': 'Plus récentes uniquement',
   'disc.none': 'Choisissez « Charger l’espace de démo », « Détection intelligente » ou « Analyse complète ».',
   'disc.ghNone': 'Cliquez sur « Récupérer » à l’étape 1 pour charger vos dépôts GitHub.',
@@ -354,6 +356,7 @@ export default {
   'settings.cleared': 'Clés effacées.',
 
   'loading.default': 'Envoi du contexte complet à SubQ Savant 1.4 en une seule requête…',
+  'loading.discover': 'Découverte des projets locaux…',
   'loading.github': 'Récupération de vos dépôts GitHub…',
   'loading.fullPc': 'Analyse de tous les disques du PC…',
   'loading.xray': 'Cartographie et audit du projet avec Savant 1.4…',

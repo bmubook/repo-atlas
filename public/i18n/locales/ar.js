@@ -125,6 +125,8 @@ export default {
   'disc.all': 'الكل',
   'disc.selectAll': 'تحديد الكل',
   'disc.selectNone': 'إلغاء التحديد',
+  'disc.clearRescan': 'مسح / إعادة الفحص',
+  'disc.restoredNotice': 'تمت استعادة {n} مشروعاً من الذاكرة المحلية تلقائياً. اضغط «مسح / إعادة الفحص» لبدء فحص جديد.',
   'disc.newestOnly': 'الأحدث فقط',
   'disc.none': 'اختر «تحميل مساحة العرض» أو «اكتشاف ذكي سريع» أو «فحص شامل للكمبيوتر» للبدء.',
   'disc.ghNone': 'اضغط «جلب» في الخطوة 1 لتحميل مستودعاتك من GitHub.',
@@ -353,6 +355,7 @@ export default {
   'settings.cleared': 'تم مسح المفاتيح المحفوظة.',
 
   'loading.default': 'جارٍ إرسال كامل السياق إلى SubQ Savant 1.4 في طلب واحد…',
+  'loading.discover': 'جارٍ اكتشاف المشاريع المحلية…',
   'loading.github': 'جارٍ جلب مستودعات GitHub…',
   'loading.fullPc': 'جارٍ الفحص الشامل لجميع أقراص الكمبيوتر بحثاً عن المشاريع…',
   'loading.xray': 'جارٍ رسم المعمارية وتدقيق المشروع عبر Savant 1.4…',

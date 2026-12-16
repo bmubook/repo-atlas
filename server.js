@@ -696,6 +696,11 @@ export function createServer({
           };
 
           await persistLatestReport(reportsDir, 'latest-portfolio.json', payload);
+          await persistLatestReport(reportsDir, 'latest-chat.json', {
+            sessionId: payload.sessionId,
+            updatedAt: new Date().toISOString(),
+            messages: []
+          });
 
           if (wantStream) {
             writeNdjson(res, { type: 'done', data: payload });
@@ -733,12 +738,37 @@ export function createServer({
           signal: reqAbort.signal
         });
 
-        return sendJson(res, 200, {
+        const lensPayload = {
           sessionId: session.sessionId,
           lens: result.lens,
           analysis: result.analysis,
           telemetry: result.telemetry
-        });
+        };
+        if (result.lens === 'catalog') {
+          await persistLatestReport(reportsDir, 'latest-portfolio.json', lensPayload);
+        } else {
+          try {
+            const existing = JSON.parse(await fs.readFile(path.join(reportsDir, 'latest-portfolio.json'), 'utf8'));
+            const merged = {
+              ...existing,
+              sessionId: session.sessionId,
+              lens: result.lens,
+              telemetry: result.telemetry
+            };
+            if (result.lens === 'templates' && result.analysis) {
+              merged.analysis = {
+                ...(existing?.analysis || {}),
+                ...result.analysis,
+                projects: existing?.analysis?.projects || []
+              };
+            }
+            await persistLatestReport(reportsDir, 'latest-portfolio.json', merged);
+          } catch {
+            /* ignore if no base portfolio report yet */
+          }
+        }
+
+        return sendJson(res, 200, lensPayload);
       }
 
       if (req.method === 'POST' && pathname === '/api/templates/export') {
@@ -778,6 +808,43 @@ export function createServer({
         return sendJson(res, 200, { ok: true, dir: baseDir, mdPath, jsonPath });
       }
 
+      if ((req.method === 'GET' || req.method === 'POST' || req.method === 'DELETE') && pathname === '/api/discovery/cache') {
+        const cachePath = path.join(reportsDir, 'latest-discovery.json');
+        if (req.method === 'GET') {
+          try {
+            const cache = JSON.parse(await fs.readFile(cachePath, 'utf8'));
+            return sendJson(res, 200, { ok: true, hasCache: Boolean(cache), cache });
+          } catch {
+            return sendJson(res, 200, { ok: true, hasCache: false, cache: null });
+          }
+        }
+        const body = req.method === 'POST' ? await readJsonBody(req) : {};
+        if (req.method === 'DELETE' || body?.clear === true) {
+          await fs.unlink(cachePath).catch(() => {});
+          return sendJson(res, 200, { ok: true, cleared: true });
+        }
+        const payload = {
+          sourceMode: body?.sourceMode === 'github' ? 'github' : body?.sourceMode === 'local' ? 'local' : null,
+          localProjects: Array.isArray(body?.localProjects) ? body.localProjects : [],
+          possibleProjects: Array.isArray(body?.possibleProjects) ? body.possibleProjects : [],
+          duplicateGroups: Array.isArray(body?.duplicateGroups) ? body.duplicateGroups : [],
+          githubRepos: Array.isArray(body?.githubRepos) ? body.githubRepos : [],
+          githubSummary: body?.githubSummary && typeof body.githubSummary === 'object' ? body.githubSummary : null,
+          selectedLocalPaths: Array.isArray(body?.selectedLocalPaths) ? body.selectedLocalPaths.map(String) : [],
+          selectedGithubRepos: Array.isArray(body?.selectedGithubRepos) ? body.selectedGithubRepos.map(String) : [],
+          selectedDrives: Array.isArray(body?.selectedDrives) ? body.selectedDrives.map(String) : [],
+          aiFilter: typeof body?.aiFilter === 'string' ? body.aiFilter : 'ALL',
+          statusFilter: typeof body?.statusFilter === 'string' ? body.statusFilter : 'all',
+          severityFilter: typeof body?.severityFilter === 'string' ? body.severityFilter : 'all',
+          customRoot: typeof body?.customRoot === 'string' ? body.customRoot : '',
+          lastScanInfo: body?.lastScanInfo && typeof body.lastScanInfo === 'object' ? body.lastScanInfo : null,
+          scanType: typeof body?.scanType === 'string' ? body.scanType : null,
+          savedAt: typeof body?.savedAt === 'string' ? body.savedAt : new Date().toISOString()
+        };
+        await persistLatestReport(reportsDir, 'latest-discovery.json', payload);
+        return sendJson(res, 200, { ok: true, savedAt: payload.savedAt });
+      }
+
       if (req.method === 'GET' && pathname === '/api/reports/latest') {
         const readOpt = async (name) => {
           try {
@@ -786,9 +853,11 @@ export function createServer({
             return null;
           }
         };
-        const [portfolio, xray] = await Promise.all([
+        const [portfolio, xray, chat, discovery] = await Promise.all([
           readOpt('latest-portfolio.json'),
-          readOpt('latest-xray.json')
+          readOpt('latest-xray.json'),
+          readOpt('latest-chat.json'),
+          readOpt('latest-discovery.json')
         ]);
         const sessionActive = Boolean(
           (portfolio?.sessionId && sessions.has(portfolio.sessionId)) ||
@@ -798,9 +867,13 @@ export function createServer({
           ok: true,
           hasPortfolio: Boolean(portfolio),
           hasXray: Boolean(xray),
+          hasChat: Boolean(chat?.messages?.length),
+          hasDiscovery: Boolean(discovery),
           sessionActive,
           portfolio,
-          xray
+          xray,
+          chat,
+          discovery
         });
       }
 
@@ -941,6 +1014,11 @@ export function createServer({
           };
 
           await persistLatestReport(reportsDir, 'latest-xray.json', payload);
+          await persistLatestReport(reportsDir, 'latest-chat.json', {
+            sessionId: payload.sessionId,
+            updatedAt: new Date().toISOString(),
+            messages: []
+          });
 
           if (wantStream) {
             writeNdjson(res, { type: 'done', data: payload });
@@ -977,6 +1055,22 @@ export function createServer({
           reasoningEffort: body.reasoningEffort || 'low',
           apiKey,
           signal: reqAbort.signal
+        });
+
+        const baseHistory = Array.isArray(body.history)
+          ? body.history.map((m) => ({
+              role: m?.role === 'assistant' ? 'assistant' : 'user',
+              content: String(m?.content || '')
+            }))
+          : [];
+        await persistLatestReport(reportsDir, 'latest-chat.json', {
+          sessionId: session.sessionId,
+          updatedAt: new Date().toISOString(),
+          messages: [
+            ...baseHistory,
+            { role: 'user', content: String(body.question || '') },
+            { role: 'assistant', content: String(reply.answer || ''), telemetry: reply.telemetry || null }
+          ]
         });
 
         return sendJson(res, 200, reply);

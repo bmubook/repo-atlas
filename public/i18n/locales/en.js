@@ -126,6 +126,8 @@ export default {
   'disc.all': 'All',
   'disc.selectAll': 'Select all',
   'disc.selectNone': 'Clear selection',
+  'disc.clearRescan': 'Clear / Rescan',
+  'disc.restoredNotice': 'Restored {n} cached project(s) automatically. Click “Clear / Rescan” to run a fresh scan.',
   'disc.newestOnly': 'Newest copies only',
   'disc.none': 'Choose “Load demo workspace”, “Smart auto-detect”, or “Full PC scan” to begin.',
   'disc.ghNone': 'Click “Fetch” in step 1 to load your GitHub repositories.',
@@ -359,6 +361,7 @@ export default {
   'settings.cleared': 'Saved keys cleared.',
 
   'loading.default': 'Sending the full context to SubQ Savant 1.4 in a single request…',
+  'loading.discover': 'Discovering local projects…',
   'loading.github': 'Fetching your GitHub inventory…',
   'loading.fullPc': 'Scanning all drives on this PC for projects…',
   'loading.xray': 'Mapping the architecture and auditing the project with Savant 1.4…',

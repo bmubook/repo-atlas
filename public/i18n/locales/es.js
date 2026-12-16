@@ -125,6 +125,8 @@ export default {
   'disc.all': 'Todos',
   'disc.selectAll': 'Seleccionar todo',
   'disc.selectNone': 'Borrar selección',
+  'disc.clearRescan': 'Limpiar / Re-escanear',
+  'disc.restoredNotice': 'Se restauraron {n} proyecto(s) desde la caché automáticamente. Haz clic en «Limpiar / Re-escanear» para un nuevo escaneo.',
   'disc.newestOnly': 'Solo más recientes',
   'disc.none': 'Elige «Cargar espacio de demostración», «Detección inteligente» o «Escaneo completo».',
   'disc.ghNone': 'Haz clic en «Obtener» en el paso 1 para cargar tus repositorios de GitHub.',
@@ -354,6 +356,7 @@ export default {
   'settings.cleared': 'Claves borradas.',
 
   'loading.default': 'Enviando todo el contexto a SubQ Savant 1.4 en una sola solicitud…',
+  'loading.discover': 'Descubriendo proyectos locales…',
   'loading.github': 'Obteniendo tus repositorios de GitHub…',
   'loading.fullPc': 'Escaneando todas las unidades del PC…',
   'loading.xray': 'Mapeando la arquitectura y auditando con Savant 1.4…',

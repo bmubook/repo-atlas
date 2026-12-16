@@ -63,7 +63,7 @@ Las herramientas RAG tradicionales fragmentan el código y pierden la visión gl
 Cero dependencias externas (`0 dependencias npm`). Solo requiere **[Node.js ≥ 20](https://nodejs.org/)**.
 
 ### Opción 1 — Lanzador de escritorio en 1 clic (Recomendado para principiantes)
-Haz doble clic en el archivo de tu sistema operativo:
+Descarga el paquete listo para usar (**[`RepoAtlas-v1.0.0.zip`](https://github.com/bmubook/repo-atlas/releases/latest/download/RepoAtlas-v1.0.0.zip)** · [Lanzamientos](https://github.com/bmubook/repo-atlas/releases/latest)), descomprímelo y haz doble clic en el archivo de tu sistema operativo:
 - **Windows:** [`Start-RepoAtlas.bat`](./Start-RepoAtlas.bat)
 - **macOS:** [`Start-RepoAtlas.command`](./Start-RepoAtlas.command)
 - **Linux:** [`./start-repoatlas.sh`](./start-repoatlas.sh)

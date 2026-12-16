@@ -609,6 +609,94 @@ async function runTests() {
       assert.ok(excluded.context.includes('src/core.js') && !excluded.context.includes('archive_old/legacy.js'));
 
       console.log('✓ Test 9 passed: Noise dir skipping & project folder breakdown / slice filtering');
+
+      // 10. Discovery, analysis & chat persistence cache + beforeunload guard
+      const cachePostRes = await fetch(`${baseUrl}/api/discovery/cache`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sourceMode: 'local',
+          localProjects: [
+            { name: 'proj-a', path: 'C:\\demo\\proj-a', estimatedTokens: 120 },
+            { name: 'proj-b', path: 'C:\\demo\\proj-b', estimatedTokens: 240 }
+          ],
+          selectedLocalPaths: ['C:\\demo\\proj-a'],
+          aiFilter: 'Claude Code',
+          statusFilter: 'incomplete',
+          customRoot: 'C:\\demo'
+        })
+      });
+      assert.equal(cachePostRes.status, 200);
+      const cachePostData = await cachePostRes.json();
+      assert.equal(cachePostData.ok, true);
+
+      const cacheGetRes = await fetch(`${baseUrl}/api/discovery/cache`);
+      assert.equal(cacheGetRes.status, 200);
+      const cacheGetData = await cacheGetRes.json();
+      assert.equal(cacheGetData.hasCache, true);
+      assert.equal(cacheGetData.cache.localProjects.length, 2);
+      assert.deepEqual(cacheGetData.cache.selectedLocalPaths, ['C:\\demo\\proj-a']);
+      assert.equal(cacheGetData.cache.aiFilter, 'Claude Code');
+      assert.equal(cacheGetData.cache.statusFilter, 'incomplete');
+
+      await fs.mkdir(repOut, { recursive: true });
+      await fs.writeFile(
+        path.join(repOut, 'latest-portfolio.json'),
+        JSON.stringify({ sessionId: 'sess-persist-1', lens: 'catalog', analysis: { portfolioScore: 88, projects: [] } }),
+        'utf8'
+      );
+      await fs.writeFile(
+        path.join(repOut, 'latest-chat.json'),
+        JSON.stringify({
+          sessionId: 'sess-persist-1',
+          messages: [
+            { role: 'user', content: 'Which repo is ready?' },
+            { role: 'assistant', content: 'proj-a is ready.', telemetry: { cachedTokens: 500, costUsd: 0.001 } }
+          ]
+        }),
+        'utf8'
+      );
+
+      const latestRes = await fetch(`${baseUrl}/api/reports/latest`);
+      assert.equal(latestRes.status, 200);
+      const latestData = await latestRes.json();
+      assert.equal(latestData.hasDiscovery, true);
+      assert.equal(latestData.hasPortfolio, true);
+      assert.equal(latestData.hasChat, true);
+      assert.equal(latestData.chat.messages.length, 2);
+      assert.equal(latestData.chat.messages[1].content, 'proj-a is ready.');
+
+      const cacheClearRes = await fetch(`${baseUrl}/api/discovery/cache`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clear: true })
+      });
+      assert.equal(cacheClearRes.status, 200);
+      assert.equal((await cacheClearRes.json()).cleared, true);
+
+      const cacheAfterClear = await (await fetch(`${baseUrl}/api/discovery/cache`)).json();
+      assert.equal(cacheAfterClear.hasCache, false);
+      assert.equal(cacheAfterClear.cache, null);
+
+      const [appJsSrc, indexHtmlSrc] = await Promise.all([
+        fs.readFile(path.join(ROOT_DIR, 'public', 'app.js'), 'utf8'),
+        fs.readFile(path.join(ROOT_DIR, 'public', 'index.html'), 'utf8')
+      ]);
+      for (const token of [
+        "'beforeunload'",
+        'isWorkInProgress',
+        'DISCOVERY_CACHE_KEY',
+        'RESULTS_CACHE_KEY',
+        'persistDiscoveryState',
+        'renderChatMessages',
+        'clearDiscoveryAndRescan',
+        'localStorage.setItem'
+      ]) {
+        assert.ok(appJsSrc.includes(token), `public/app.js must include ${token}`);
+      }
+      assert.ok(indexHtmlSrc.includes('id="btnClearRescan"'), 'public/index.html must include btnClearRescan');
+
+      console.log('✓ Test 10 passed: Discovery, analysis & chat persistence cache + beforeunload guard');
     } finally {
       await fs.rm(tempBase, { recursive: true, force: true }).catch(() => {});
     }
