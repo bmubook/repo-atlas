@@ -487,7 +487,7 @@ export function createServer({
         if (!isAllowedLocalHost(req)) {
           return sendJson(res, 403, { error: 'Forbidden host header.' });
         }
-        if (req.method === 'POST' && !isAllowedLocalOrigin(req)) {
+        if ((req.method === 'POST' || req.method === 'DELETE') && !isAllowedLocalOrigin(req)) {
           return sendJson(res, 403, { error: 'Forbidden origin or host.' });
         }
       }

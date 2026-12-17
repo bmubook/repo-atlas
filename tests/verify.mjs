@@ -698,6 +698,12 @@ async function runTests() {
       assert.equal(latestData.chat.messages.length, 2);
       assert.equal(latestData.chat.messages[1].content, 'proj-a is ready.');
 
+      const deleteCsrfRes = await fetch(`${baseUrl}/api/discovery/cache`, {
+        method: 'DELETE',
+        headers: { Origin: 'http://evil.example' }
+      });
+      assert.equal(deleteCsrfRes.status, 403, 'Cross-origin DELETE must be blocked');
+
       const cacheClearRes = await fetch(`${baseUrl}/api/discovery/cache`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
