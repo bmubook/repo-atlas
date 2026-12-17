@@ -52,7 +52,9 @@ Les outils RAG classiques fragmentent le code et manquent la vue d’ensemble : 
 | **Coût réel** | **`$0.5883`** (~`30×` moins cher que Sonnet ≈ `$17.65`) |
 | **Protection des secrets** | **`34` secrets** masqués localement avant tout envoi |
 | **Prompt Cache en direct** | **`794 496` jetons** pour **`$0.008658`** (`< 1 cent`) |
-| **Total SubQ Console** | Plus de **`10 018 088` jetons** vérifiés sur console.subq.ai |
+| **Total SubQ Console** | **`24 440 346` jetons (`subq-savant-1.4`) + `5 449 796` jetons (`subq-snap-1.3`)** en une seule journée (16 déc. 2026) — **`55M+`** au total |
+
+![Consommation SubQ Console vérifiée (Savant 1.4 + Snap 1.3)](./docs/screenshots/subq-usage.jpg)
 
 > Conçu pour le concours SubQ Contextmaxxing — [`https://subq.ai/contextmax`](https://subq.ai/contextmax) (`#BuiltWithSavant` `#contest` `@subquadratic`).
 
