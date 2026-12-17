@@ -400,6 +400,9 @@ export async function cloneGithubRepos(
       }
 
       const inspected = await inspectLocalProject(targetDir, 'github');
+      const repoShortName = fullName.split('/')[1] || inspected.name;
+      inspected.name = repoShortName;
+      inspected.fullName = fullName;
       inspected.githubSlug = fullName;
       inspected.id = `gh:${fullName}`;
       results[idx] = inspected;

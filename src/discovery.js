@@ -53,7 +53,33 @@ export const IGNORED_DIRS = new Set([
   'bower_components',
   'installers',
   'temp_backup_env',
-  'backup_env'
+  'backup_env',
+  'tmp',
+  '.tmp',
+  '.react-router',
+  '_old',
+  '_old_scratch',
+  'backup',
+  'backups',
+  '_backup',
+  '_archive',
+  '.wrangler',
+  '.open-next',
+  '.supabase',
+  '.nx',
+  '.angular',
+  '.vite',
+  '.swc',
+  '.idea',
+  '.terraform',
+  '.serverless',
+  'cdk.out',
+  'bin',
+  'obj',
+  'testresults',
+  'exported-templates',
+  '.nyc_output',
+  'lcov-report'
 ]);
 
 const FULL_SCAN_SKIP_DIRS = new Set([
@@ -169,6 +195,9 @@ export function isSignatureCodeFile(relPath) {
   if (!relPath || typeof relPath !== 'string') return false;
   const rel = relPath.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
   if (!rel) return false;
+  const segments = rel.split('/');
+  if (segments.some((s) => s.startsWith('.'))) return false;
+  if (segments.length > 1 && ['skills', 'rules', 'hooks'].includes(segments[0])) return false;
   const base = path.posix.basename(rel);
   if (!base || base.startsWith('.')) return false;
   const ext = path.posix.extname(base);
@@ -189,10 +218,21 @@ const SKIP_TOKEN_LOCK_FILES = new Set([
   'package-lock.json',
   'yarn.lock',
   'pnpm-lock.yaml',
+  'bun.lock',
+  'bun.lockb',
   'poetry.lock',
   'cargo.lock',
   'pubspec.lock',
-  'composer.lock'
+  'composer.lock',
+  'uv.lock',
+  'go.sum',
+  'gemfile.lock',
+  'pipfile.lock',
+  'podfile.lock',
+  'deno.lock',
+  'flake.lock',
+  'packages.lock.json',
+  'npm-shrinkwrap.json'
 ]);
 
 function isExcludedEnvForTokens(lowerName) {
@@ -398,6 +438,9 @@ async function detectProjectProfile(projectDir, topNames, topLower, foundExtensi
   if (hasDep('@anthropic-ai/sdk') || combinedLower.includes('anthropic_api_key')) online.add('Anthropic');
   if (combinedLower.includes('subq_api_key') || combinedLower.includes('subq-savant')) online.add('SubQ Savant');
   if (combinedLower.includes('nabrah.ai.studio') || combinedLower.includes('nabra_')) online.add('Nabra');
+  if (hasDep('elevenlabs') || hasDep('@elevenlabs/elevenlabs-js') || combinedLower.includes('elevenlabs')) online.add('ElevenLabs');
+  if (hasDep('@deepgram/sdk') || combinedLower.includes('deepgram')) online.add('Deepgram');
+  if (hasDep('livekit-client') || hasDep('livekit-server-sdk') || combinedLower.includes('livekit')) online.add('LiveKit');
   if (topNames.has('__create') || combinedLower.includes('@create-xyz')) online.add('Create.xyz');
   if (topLower.has('.replit')) online.add('Replit');
   if (hasDep('lovable-tagger') || combinedLower.includes('lovable')) online.add('Lovable');
@@ -443,9 +486,22 @@ async function isDirectory(target) {
   }
 }
 
-function normKey(dirPath) {
+export function normalizeLocalPath(dirPath) {
+  if (!dirPath || typeof dirPath !== 'string') return '';
   const resolved = path.resolve(dirPath);
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  if (process.platform === 'win32' && /^[a-z]:/.test(resolved)) {
+    return `${resolved[0].toUpperCase()}${resolved.slice(1)}`;
+  }
+  return resolved;
+}
+
+export function localPathKey(dirPath) {
+  const norm = normalizeLocalPath(dirPath);
+  return process.platform === 'win32' ? norm.toLowerCase() : norm;
+}
+
+function normKey(dirPath) {
+  return localPathKey(dirPath);
 }
 
 function safeChildEnv(extra = {}) {
@@ -459,15 +515,22 @@ function isUncPath(p) {
   return typeof p === 'string' && (/^\\\\/.test(p) || /^\/\//.test(p));
 }
 
-function runGit(cwd, args) {
+async function runGitAsync(cwd, args) {
   try {
-    return execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'core.pager=cat', ...args], {
-      cwd,
-      timeout: 3000,
-      encoding: 'utf8',
-      env: safeChildEnv(),
-      stdio: ['ignore', 'pipe', 'ignore']
-    }).trim();
+    const parent = path.dirname(cwd);
+    const ceiling = parent && parent !== cwd ? parent : undefined;
+    const { stdout } = await execFileAsync(
+      'git',
+      ['-c', 'core.fsmonitor=false', '-c', 'core.pager=cat', ...args],
+      {
+        cwd,
+        timeout: 3000,
+        encoding: 'utf8',
+        windowsHide: true,
+        env: safeChildEnv(ceiling ? { GIT_CEILING_DIRECTORIES: ceiling } : {})
+      }
+    );
+    return String(stdout || '').trim();
   } catch {
     return '';
   }
@@ -475,10 +538,10 @@ function runGit(cwd, args) {
 
 export function extractGithubSlug(remoteUrl) {
   if (!remoteUrl) return null;
-  const cleaned = remoteUrl.trim().replace(/\.git$/i, '');
+  const cleaned = remoteUrl.trim().replace(/\/+$/, '').replace(/\.git$/i, '');
   const sshMatch = cleaned.match(/git@github\.com:([^/]+\/[^/]+)$/i);
   if (sshMatch) return sshMatch[1];
-  const httpsMatch = cleaned.match(/github\.com\/([^/]+\/[^/]+)$/i);
+  const httpsMatch = cleaned.match(/github\.com(?:[:/]\d+)?\/([^/]+\/[^/]+)$/i);
   if (httpsMatch) return httpsMatch[1];
   return null;
 }
@@ -488,8 +551,8 @@ function redactUrlCredentials(urlText) {
   return String(urlText).replace(/([a-z][a-z0-9+.-]*:\/\/)[^/@\s]+@/i, '$1');
 }
 
-function detectGitInfo(projectDir) {
-  const isGitInside = runGit(projectDir, ['rev-parse', '--is-inside-work-tree']) === 'true';
+async function detectGitInfo(projectDir) {
+  const isGitInside = (await runGitAsync(projectDir, ['rev-parse', '--is-inside-work-tree'])) === 'true';
   if (!isGitInside) {
     return {
       isGit: false,
@@ -504,15 +567,22 @@ function detectGitInfo(projectDir) {
     };
   }
 
-  const branch = runGit(projectDir, ['rev-parse', '--abbrev-ref', 'HEAD']) || null;
-  const rawRemoteUrl = runGit(projectDir, ['config', '--get', 'remote.origin.url']) || null;
-  const remoteUrl = redactUrlCredentials(rawRemoteUrl);
+  const [branchRaw, rawRemoteUrl, statusOut, lastCommitDateRaw, lastCommitMsgRaw, commitCountRaw] =
+    await Promise.all([
+      runGitAsync(projectDir, ['rev-parse', '--abbrev-ref', 'HEAD']),
+      runGitAsync(projectDir, ['config', '--get', 'remote.origin.url']),
+      runGitAsync(projectDir, ['status', '--porcelain']),
+      runGitAsync(projectDir, ['log', '-1', '--format=%cI']),
+      runGitAsync(projectDir, ['log', '-1', '--format=%s']),
+      runGitAsync(projectDir, ['rev-list', '--count', 'HEAD'])
+    ]);
+
+  const branch = branchRaw || null;
+  const remoteUrl = redactUrlCredentials(rawRemoteUrl || null);
   const githubSlug = extractGithubSlug(remoteUrl);
-  const statusOut = runGit(projectDir, ['status', '--porcelain']);
   const dirtyCount = statusOut ? statusOut.split(/\r?\n/).filter(Boolean).length : 0;
-  const lastCommitDate = runGit(projectDir, ['log', '-1', '--format=%cI']) || null;
-  const lastCommitMsg = runGit(projectDir, ['log', '-1', '--format=%s']) || null;
-  const commitCountRaw = runGit(projectDir, ['rev-list', '--count', 'HEAD']);
+  const lastCommitDate = lastCommitDateRaw || null;
+  const lastCommitMsg = lastCommitMsgRaw || null;
   const commitCount = Number.parseInt(commitCountRaw, 10) || 0;
 
   return {
@@ -534,8 +604,61 @@ export function isIgnoredDirName(name) {
     IGNORED_DIRS.has(name) ||
     IGNORED_DIRS.has(lower) ||
     lower.endsWith('.egg-info') ||
-    /(?:^|[-_.])venv$/i.test(lower)
+    /(?:^|[-_.])venv$/i.test(lower) ||
+    /^_old(?:[-_].*)?$/i.test(lower) ||
+    /^(?:.*[-_])?backup(?:s)?$/i.test(lower)
   );
+}
+
+export function hasIgnoredPathSegment(fullPath) {
+  if (!fullPath || typeof fullPath !== 'string') return false;
+  const parts = fullPath.replace(/\\/g, '/').split('/').filter(Boolean);
+  for (const seg of parts) {
+    const low = seg.toLowerCase();
+    if (
+      low === 'worktrees' ||
+      low === 'node_modules' ||
+      low === 'temp_backup_env' ||
+      low === 'backup_env' ||
+      low === '_old_scratch' ||
+      low === '_old' ||
+      isIgnoredDirName(seg)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export async function isGitLinkedWorktree(dirPath) {
+  try {
+    const gitPath = path.join(dirPath, '.git');
+    const st = await fs.lstat(gitPath);
+    if (!st.isFile()) return false;
+    const raw = await fs.readFile(gitPath, 'utf8');
+    return /^gitdir:\s*.+?[/\\]\.git[/\\]worktrees[/\\]/i.test(raw.trim());
+  } catch {
+    return false;
+  }
+}
+
+export function pruneNestedChildProjects(projects = []) {
+  const valid = projects.filter((p) => p && p.path);
+  if (valid.length <= 1) return valid;
+  const depthOf = (p) => normalizeLocalPath(p.path).replace(/\\/g, '/').split('/').filter(Boolean).length;
+  const sorted = [...valid].sort((a, b) => depthOf(a) - depthOf(b) || a.path.localeCompare(b.path));
+  const kept = [];
+  for (const cand of sorted) {
+    const candPath = normalizeLocalPath(cand.path);
+    const isNested = kept.some((parent) => {
+      const parentPath = normalizeLocalPath(parent.path);
+      if (localPathKey(parentPath) === localPathKey(candPath)) return true;
+      const rel = path.relative(parentPath, candPath);
+      return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel);
+    });
+    if (!isNested) kept.push(cand);
+  }
+  return kept.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function isGeneratedNoiseFile(lowerName) {
@@ -599,11 +722,13 @@ async function collectQuickSignals(projectDir, maxWalkFiles = 2500) {
   }
 
   const queue = [projectDir];
-  while (queue.length > 0 && fileCount < maxWalkFiles) {
+  let rawWalked = 0;
+  const maxRawWalk = Math.max(maxWalkFiles * 4, 4000);
+  while (queue.length > 0 && fileCount < maxWalkFiles && rawWalked < maxRawWalk) {
     const current = queue.shift();
     const entries = await fs.readdir(current, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
-      if (fileCount >= maxWalkFiles) break;
+      if (fileCount >= maxWalkFiles || rawWalked >= maxRawWalk) break;
       const fullPath = path.join(current, entry.name);
       if (entry.isDirectory()) {
         if (isIgnoredDirName(entry.name)) continue;
@@ -613,6 +738,7 @@ async function collectQuickSignals(projectDir, maxWalkFiles = 2500) {
         }
         queue.push(fullPath);
       } else if (entry.isFile()) {
+        rawWalked += 1;
         const lowerName = entry.name.toLowerCase();
         const ext = path.extname(lowerName);
         if (lowerName.includes('.test.') || lowerName.includes('.spec.') || lowerName.startsWith('test_')) {
@@ -622,26 +748,28 @@ async function collectQuickSignals(projectDir, maxWalkFiles = 2500) {
         if (lowerName === 'mcp.json' || lowerName === '.mcp.json' || lowerName === 'mcp_config.json') {
           hasMcpConfig = true;
         }
-        if (signatureSet.size < 80) {
-          const rel = path.relative(projectDir, fullPath).replace(/\\/g, '/').toLowerCase();
-          if (rel.split('/').length <= 4 && isSignatureCodeFile(rel)) {
-            signatureSet.add(rel);
-          }
+
+        if (
+          SKIP_TOKEN_LOCK_FILES.has(lowerName) ||
+          isExcludedEnvForTokens(lowerName) ||
+          isGeneratedNoiseFile(lowerName) ||
+          !(TEXT_EXTENSIONS.has(ext) || lowerName === 'dockerfile' || lowerName === 'claude.md' || lowerName === 'agents.md')
+        ) {
+          continue;
         }
 
         const st = await fs.stat(fullPath).catch(() => null);
         if (!st) continue;
-        fileCount += 1;
-        if (st.mtimeMs > lastModifiedMs) lastModifiedMs = st.mtimeMs;
-
-        if (
-          st.size <= 350_000 &&
-          !SKIP_TOKEN_LOCK_FILES.has(lowerName) &&
-          !isExcludedEnvForTokens(lowerName) &&
-          !isGeneratedNoiseFile(lowerName) &&
-          (TEXT_EXTENSIONS.has(ext) || lowerName === 'dockerfile' || lowerName === 'claude.md' || lowerName === 'agents.md')
-        ) {
+        if (st.size <= 350_000) {
+          fileCount += 1;
+          if (st.mtimeMs > lastModifiedMs) lastModifiedMs = st.mtimeMs;
           totalChars += st.size;
+          if (signatureSet.size < 80) {
+            const rel = path.relative(projectDir, fullPath).replace(/\\/g, '/').toLowerCase();
+            if (rel.split('/').length <= 4 && isSignatureCodeFile(rel)) {
+              signatureSet.add(rel);
+            }
+          }
           if (st.size <= 64_000 && todoScanned < 120) {
             todoScanned += 1;
             const sample = await fs.readFile(fullPath, 'utf8').catch(() => '');
@@ -655,34 +783,35 @@ async function collectQuickSignals(projectDir, maxWalkFiles = 2500) {
 
   // Detect AI Tools & IDEs (avoid false positive on demo-workspace sitting inside scratch)
   const aiTools = [];
-  const agScratch = path.resolve(os.homedir(), '.gemini', 'antigravity', 'scratch');
-  const demoRoot = path.resolve(ROOT_DIR, 'demo-workspace');
-  const resolvedProj = path.resolve(projectDir);
-  const inDemo = normKey(resolvedProj).startsWith(normKey(demoRoot) + path.sep) || normKey(resolvedProj) === normKey(demoRoot);
-  const directScratchChild = !inDemo && normKey(path.dirname(resolvedProj)) === normKey(agScratch);
+  const agScratch = normalizeLocalPath(path.join(os.homedir(), '.gemini', 'antigravity', 'scratch'));
+  const demoRoot = normalizeLocalPath(path.join(ROOT_DIR, 'demo-workspace'));
+  const resolvedProj = normalizeLocalPath(projectDir);
+  const inDemo =
+    normKey(resolvedProj).startsWith(normKey(demoRoot) + path.sep) || normKey(resolvedProj) === normKey(demoRoot);
+  const inAgScratch = !inDemo && normKey(resolvedProj).startsWith(normKey(agScratch) + path.sep);
 
-  if (directScratchChild || topNames.has('.gemini') || topNames.has('.agent')) {
+  if (inAgScratch || topLower.has('.gemini') || topLower.has('.agent') || topLower.has('.agents')) {
     aiTools.push('Antigravity');
   }
-  if (topLower.has('claude.md') || topNames.has('.claude')) {
+  if (topLower.has('claude.md') || topLower.has('.claude')) {
     aiTools.push('Claude Code');
   }
-  if (topNames.has('.cursor') || topNames.has('.cursorrules')) {
+  if (topLower.has('.cursor') || topLower.has('.cursorrules') || topLower.has('.cursorignore')) {
     aiTools.push('Cursor');
   }
-  if (topNames.has('.opencode') || topLower.has('opencode.json') || topLower.has('agents.md')) {
+  if (topLower.has('.opencode') || topLower.has('opencode.json') || topLower.has('agents.md')) {
     aiTools.push('OpenCode');
   }
-  if (topNames.has('.vscode')) {
+  if (topLower.has('.vscode')) {
     aiTools.push('VS Code');
   }
-  if (hasSlnOrCsproj || topNames.has('.vs')) {
+  if (hasSlnOrCsproj || topLower.has('.vs')) {
     aiTools.push('Visual Studio');
   }
   if (await pathExists(path.join(projectDir, '.github', 'copilot-instructions.md'))) {
     aiTools.push('Copilot');
   }
-  if (topNames.has('.windsurfrules') || topNames.has('.windsurf')) {
+  if (topLower.has('.windsurfrules') || topLower.has('.windsurf')) {
     aiTools.push('Windsurf');
   }
   if (hasMcpConfig) {
@@ -728,28 +857,30 @@ async function collectQuickSignals(projectDir, maxWalkFiles = 2500) {
     aiTools,
     techStack: Array.from(techStack),
     fileCount,
-    estimatedTokens: Math.max(1, Math.round(totalChars / 4)),
+    estimatedTokens: Math.max(1, Math.round(totalChars / 2.7)),
     hasReadme,
     hasTests,
     todoCount,
     lastModified: lastModifiedMs ? new Date(lastModifiedMs).toISOString() : null,
     packageName,
+    topEntries: topEntries.slice(0, 14).map((e) => (e.isDirectory() ? `${e.name}/` : e.name)),
     signatureFiles: Array.from(signatureSet),
     ...profile
   };
 }
 
-async function classifyDirEntries(dirPath) {
+async function inspectDirClassification(dirPath) {
   const entries = await fs.readdir(dirPath, { withFileTypes: true }).catch(() => []);
   let hasGit = false;
   let hasManifest = false;
-  let hasReadmeOrAiRule = false;
+  let hasAiRule = false;
+  let hasReadme = false;
   let codeFileCount = 0;
   let hasIndexHtml = false;
 
   for (const e of entries) {
     const lower = e.name.toLowerCase();
-    if (e.name === '.git') hasGit = true;
+    if (lower === '.git') hasGit = true;
     else if (
       PROJECT_MANIFESTS.has(lower) ||
       lower.endsWith('.sln') ||
@@ -757,16 +888,16 @@ async function classifyDirEntries(dirPath) {
     ) {
       hasManifest = true;
     } else if (
-      lower === 'readme.md' ||
       lower === 'claude.md' ||
       lower === 'agents.md' ||
-      e.name === '.cursorrules' ||
-      e.name === '.windsurfrules' ||
-      e.name === '.opencode' ||
-      e.name === '.gemini' ||
-      e.name === '.vscode'
+      lower === '.cursorrules' ||
+      lower === '.windsurfrules' ||
+      lower === '.opencode' ||
+      lower === '.gemini'
     ) {
-      hasReadmeOrAiRule = true;
+      hasAiRule = true;
+    } else if (lower === 'readme.md' || lower === '.vscode') {
+      hasReadme = true;
     } else if (lower === 'index.html') {
       hasIndexHtml = true;
     }
@@ -777,9 +908,15 @@ async function classifyDirEntries(dirPath) {
     }
   }
 
-  if (hasGit || hasManifest || hasIndexHtml || hasReadmeOrAiRule) return 'confirmed';
-  if (codeFileCount >= 2) return 'possible';
-  return null;
+  if (hasGit || hasManifest || hasIndexHtml || (hasAiRule && codeFileCount >= 1) || (hasReadme && codeFileCount >= 2)) {
+    return { kind: 'confirmed', stopDescend: hasGit || hasManifest || hasIndexHtml };
+  }
+  if (codeFileCount >= 2) return { kind: 'possible', stopDescend: false };
+  return { kind: null, stopDescend: false };
+}
+
+async function classifyDirEntries(dirPath) {
+  return (await inspectDirClassification(dirPath)).kind;
 }
 
 async function looksLikeProjectDir(dirPath) {
@@ -802,7 +939,7 @@ export async function inspectLocalProject(
   if (process.platform === 'win32' && isUncPath(projectDir)) {
     throw new Error('Network UNC paths are not supported for local inspection.');
   }
-  const resolved = path.resolve(projectDir);
+  const resolved = normalizeLocalPath(projectDir);
   const defaultGit = {
     isGit: false,
     isGithubLinked: false,
@@ -815,7 +952,7 @@ export async function inspectLocalProject(
     commitCount: 0
   };
   const [gitInfo, signals] = await Promise.all([
-    skipGit ? Promise.resolve(defaultGit) : Promise.resolve(detectGitInfo(resolved)),
+    skipGit ? Promise.resolve(defaultGit) : detectGitInfo(resolved),
     collectQuickSignals(resolved, maxWalkFiles)
   ]);
 
@@ -998,7 +1135,7 @@ export function normalizeBaseName(name) {
   let prev;
   do {
     prev = s;
-    s = s.replace(/(?:[-_ ]?(?:old|backup|bak|copy|new|final|archive|archived|temp|tmp|v\d+(?:\.\d+)*|\(\d+\))|\s+copy)$/i, '');
+    s = s.replace(/(?:[-_ ]+(?:old|backup|bak|copy|new|final|archive|archived|temp|tmp|v?\d+(?:\.\d+)*|\(\d+\)))$/i, '');
   } while (s !== prev);
   return s.replace(/[^a-z0-9\u0600-\u06ff]+/g, '-').replace(/^-+|-+$/g, '');
 }
@@ -1335,18 +1472,49 @@ export async function discoverLocalProjects(roots = []) {
       (e) => e.isDirectory() && !NON_PROJECT_DIR_NAMES.has(e.name) && !e.name.startsWith('.')
     );
 
-    const rootIsDirectProject =
-      (await pathExists(path.join(root, '.git'))) ||
-      ((await looksLikeProjectDir(root)) && subdirs.length === 0);
+    const isContainer =
+      isSystemOrHomeContainer(root) ||
+      localPathKey(root) === localPathKey(path.join(ROOT_DIR, 'demo-workspace'));
+    const topLower = new Set(entries.map((e) => e.name.toLowerCase()));
+    const hasGit =
+      (await pathExists(path.join(root, '.git'))) && !(await isGitLinkedWorktree(root));
+    const hasRootManifest = Array.from(topLower).some(
+      (n) => PROJECT_MANIFESTS.has(n) || n.endsWith('.sln') || n.endsWith('.csproj')
+    );
+
+    let rootIsDirectProject = false;
+    if (!isContainer) {
+      if (hasGit || hasRootManifest) {
+        rootIsDirectProject = true;
+      } else if (await looksLikeProjectDir(root)) {
+        let hasChildProject = false;
+        for (const sub of subdirs) {
+          const subPath = path.join(root, sub.name);
+          const subEntries = await fs.readdir(subPath, { withFileTypes: true }).catch(() => []);
+          const subHasProjSignal = subEntries.some((se) => {
+            const sl = se.name.toLowerCase();
+            return sl === '.git' || PROJECT_MANIFESTS.has(sl) || sl.endsWith('.sln') || sl.endsWith('.csproj');
+          });
+          if (subHasProjSignal) {
+            hasChildProject = true;
+            break;
+          }
+        }
+        if (subdirs.length === 0 || !hasChildProject) {
+          rootIsDirectProject = true;
+        }
+      }
+    }
 
     if (rootIsDirectProject) {
-      const proj = await inspectLocalProject(root, 'local');
+      const proj = await inspectLocalProject(root, root.includes('demo-workspace') ? 'demo' : 'local');
       discovered.set(normKey(proj.path), proj);
       continue;
     }
 
     for (const sub of subdirs) {
       const subPath = path.join(root, sub.name);
+      if (await isGitLinkedWorktree(subPath)) continue;
       if (await looksLikeProjectDir(subPath)) {
         const proj = await inspectLocalProject(
           subPath,
@@ -1357,7 +1525,7 @@ export async function discoverLocalProjects(roots = []) {
     }
   }
 
-  return Array.from(discovered.values()).sort((a, b) => a.name.localeCompare(b.name));
+  return pruneNestedChildProjects(Array.from(discovered.values()));
 }
 
 /* =========================================================================
@@ -1473,31 +1641,88 @@ function decodeFolderUri(uriOrPath) {
   if (!trimmed) return '';
   if (trimmed.startsWith('file://')) {
     try {
-      return path.resolve(fileURLToPath(trimmed));
+      return normalizeLocalPath(fileURLToPath(trimmed));
     } catch {
       return '';
     }
   }
   if (/^[a-zA-Z]:[\\/]/.test(trimmed) || trimmed.startsWith('/')) {
-    return path.resolve(trimmed);
+    return normalizeLocalPath(trimmed);
   }
   return '';
 }
 
+export function isSystemOrHomeContainer(dirPath) {
+  if (!dirPath || typeof dirPath !== 'string') return false;
+  const trimmed = dirPath.trim();
+  if (!trimmed) return false;
+  if (/^(?:[a-zA-Z]:[\\/]*|\/+)$/.test(trimmed)) return true;
+
+  const rawNorm = trimmed.replace(/[\\/]+$/, '');
+  if (/^(?:[a-zA-Z]:[\\/]users|\/Users|\/home)$/i.test(rawNorm)) return true;
+  if (/^[a-zA-Z]:[\\/]users[\\/][^\\/]+$/i.test(rawNorm)) return true;
+  if (/^\/(?:Users|home)\/[^/]+$/.test(rawNorm)) return true;
+
+  const standardContainers = [
+    'desktop',
+    'documents',
+    'downloads',
+    'onedrive',
+    'appdata',
+    'projects',
+    'developer',
+    'code',
+    'dev',
+    'workspace',
+    'source',
+    'repos',
+    'github',
+    'source/repos',
+    'documents/github',
+    'onedrive/desktop',
+    'onedrive/documents',
+    'onedrive/سطح المكتب',
+    'سطح المكتب',
+    'المستندات'
+  ];
+  const standardSet = new Set(standardContainers);
+
+  const winSubMatch = rawNorm.match(/^[a-zA-Z]:[\\/]users[\\/][^\\/]+[\\/](.+)$/i);
+  if (winSubMatch && standardSet.has(winSubMatch[1].replace(/\\/g, '/').toLowerCase())) {
+    return true;
+  }
+  const posixSubMatch = rawNorm.match(/^\/(?:Users|home)\/[^/]+\/(.+)$/);
+  if (posixSubMatch && standardSet.has(posixSubMatch[1].toLowerCase())) {
+    return true;
+  }
+
+  const resolved = normalizeLocalPath(trimmed);
+  const lower = resolved.toLowerCase();
+  const root = path.parse(resolved).root.toLowerCase();
+  if (lower === root) return true;
+
+  const home = normalizeLocalPath(os.homedir());
+  const homeLower = home.toLowerCase();
+  if (lower === homeLower) return true;
+
+  for (const sub of standardContainers) {
+    if (lower === path.join(homeLower, ...sub.split('/')).toLowerCase()) return true;
+  }
+  return false;
+}
+
 function isUsableWorkspaceCandidate(dirPath) {
   if (!dirPath) return false;
-  const resolved = path.resolve(dirPath);
+  const resolved = normalizeLocalPath(dirPath);
   const lower = resolved.toLowerCase();
-  const home = path.resolve(os.homedir()).toLowerCase();
 
-  if (lower === home) return false;
-  if (path.parse(resolved).root.toLowerCase() === lower) return false;
+  if (isSystemOrHomeContainer(resolved)) return false;
   if (lower.includes(`${path.sep}appdata${path.sep}`)) return false;
-  if (lower.includes('node_modules') || lower.includes('chrome-profile')) return false;
-  if (lower === path.resolve(os.homedir(), '.gemini', 'antigravity').toLowerCase()) return false;
-  if (lower === path.resolve(os.homedir(), '.gemini').toLowerCase()) return false;
-  if (lower === path.resolve(ROOT_DIR, 'demo-workspace').toLowerCase()) return false;
-  if (lower.startsWith(path.resolve(ROOT_DIR, 'demo-workspace').toLowerCase() + path.sep)) return false;
+  if (hasIgnoredPathSegment(resolved) || lower.includes('chrome-profile')) return false;
+  if (lower === normalizeLocalPath(path.join(os.homedir(), '.gemini', 'antigravity')).toLowerCase()) return false;
+  if (lower === normalizeLocalPath(path.join(os.homedir(), '.gemini')).toLowerCase()) return false;
+  if (lower === normalizeLocalPath(path.join(ROOT_DIR, 'demo-workspace')).toLowerCase()) return false;
+  if (lower.startsWith(normalizeLocalPath(path.join(ROOT_DIR, 'demo-workspace')).toLowerCase() + path.sep)) return false;
 
   return true;
 }
@@ -1565,7 +1790,7 @@ async function collectClaudeProjects(registryMap) {
   const home = os.homedir();
   const addClaude = (p) => {
     if (!p || typeof p !== 'string') return;
-    const resolved = path.resolve(p);
+    const resolved = normalizeLocalPath(p);
     if (!isUsableWorkspaceCandidate(resolved)) return;
     const key = normKey(resolved);
     if (!registryMap.has(key)) {
@@ -1619,15 +1844,14 @@ async function collectGitSafeDirs(registryMap) {
   for (const line of raw.split(/\r?\n/)) {
     const m = line.match(/^\s*directory\s*=\s*(.+)$/i);
     if (!m) continue;
-    const val = m[1].trim();
+    const val = m[1].trim().replace(/^["']|["']$/g, '');
     if (!val || val === '*') continue;
-    const resolved = path.resolve(val);
+    const resolved = normalizeLocalPath(val);
     if (!isUsableWorkspaceCandidate(resolved)) continue;
     const key = normKey(resolved);
     if (!registryMap.has(key)) {
       registryMap.set(key, { path: resolved, tools: new Set() });
     }
-    registryMap.get(key).tools.add('Git');
   }
 }
 
@@ -1668,31 +1892,78 @@ export async function discoverFromAppRegistries() {
     if (!(await isDirectory(dir))) continue;
     const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
     for (const e of entries) {
-      if (!e.isDirectory() || NON_PROJECT_DIR_NAMES.has(e.name) || e.name.startsWith('.')) continue;
+      if (!e.isDirectory() || NON_PROJECT_DIR_NAMES.has(e.name.toLowerCase()) || e.name.startsWith('.')) continue;
       const subPath = path.join(dir, e.name);
       if (!isUsableWorkspaceCandidate(subPath)) continue;
       if (await looksLikeProjectDir(subPath)) {
         const key = normKey(subPath);
         if (!registryMap.has(key)) {
-          registryMap.set(key, { path: path.resolve(subPath), tools: new Set() });
+          registryMap.set(key, { path: normalizeLocalPath(subPath), tools: new Set() });
         }
         if (tool) registryMap.get(key).tools.add(tool);
+      } else if (tool === 'Antigravity') {
+        // Check 1 level deeper inside Antigravity scratch containers (e.g., scratch/imported_project/*)
+        const nested = await fs.readdir(subPath, { withFileTypes: true }).catch(() => []);
+        for (const ne of nested) {
+          if (!ne.isDirectory() || NON_PROJECT_DIR_NAMES.has(ne.name.toLowerCase()) || ne.name.startsWith('.')) continue;
+          const nestedPath = path.join(subPath, ne.name);
+          if (!isUsableWorkspaceCandidate(nestedPath)) continue;
+          if (await looksLikeProjectDir(nestedPath)) {
+            const nKey = normKey(nestedPath);
+            if (!registryMap.has(nKey)) {
+              registryMap.set(nKey, { path: normalizeLocalPath(nestedPath), tools: new Set() });
+            }
+            registryMap.get(nKey).tools.add('Antigravity');
+          }
+        }
+      }
+    }
+  }
+
+  // Expand shared workspace parent containers (e.g. D:\Projects or ~/work) that hold >= 2 discovered projects
+  // so sibling projects inside the user's code folder are discovered cleanly during Smart Auto-Detect.
+  const parentCounts = new Map();
+  for (const entry of registryMap.values()) {
+    const parent = normalizeLocalPath(path.dirname(entry.path));
+    if (!parent || isSystemOrHomeContainer(parent) || hasIgnoredPathSegment(parent)) continue;
+    const pKey = normKey(parent);
+    const rec = parentCounts.get(pKey) || { path: parent, count: 0 };
+    rec.count += 1;
+    parentCounts.set(pKey, rec);
+  }
+  for (const { path: containerDir, count } of parentCounts.values()) {
+    if (count < 2) continue;
+    if (!(await isDirectory(containerDir))) continue;
+    if (await looksLikeProjectDir(containerDir)) continue;
+    const entries = await fs.readdir(containerDir, { withFileTypes: true }).catch(() => []);
+    for (const e of entries) {
+      if (!e.isDirectory() || NON_PROJECT_DIR_NAMES.has(e.name.toLowerCase()) || e.name.startsWith('.')) continue;
+      const subPath = path.join(containerDir, e.name);
+      if (!isUsableWorkspaceCandidate(subPath)) continue;
+      if (await looksLikeProjectDir(subPath)) {
+        const key = normKey(subPath);
+        if (!registryMap.has(key)) {
+          registryMap.set(key, { path: normalizeLocalPath(subPath), tools: new Set() });
+        }
       }
     }
   }
 
   const results = [];
   for (const entry of registryMap.values()) {
+    if (hasIgnoredPathSegment(entry.path)) continue;
+    if (await isGitLinkedWorktree(entry.path)) continue;
     if (!(await isDirectory(entry.path))) continue;
+    if (!(await looksLikeProjectDir(entry.path))) continue;
     const proj = await inspectLocalProject(entry.path, 'app-registry', {
       extraAiTools: Array.from(entry.tools),
       confidence: 'confirmed',
-      maxWalkFiles: 600
+      maxWalkFiles: 2500
     });
     results.push(proj);
   }
 
-  return results.sort((a, b) => a.name.localeCompare(b.name));
+  return pruneNestedChildProjects(results);
 }
 
 /* =========================================================================
@@ -1738,7 +2009,7 @@ export async function getAvailableDrives() {
 
 export async function scanAllDrives({
   drives = null,
-  maxDepth = 4,
+  maxDepth = 5,
   maxDurationMs = 45_000,
   signal = null,
   onProgress = null,
@@ -1853,21 +2124,25 @@ export async function scanAllDrives({
       if (depth > 0) {
         if (key === rootRepoAtlasLower) {
           descend = false;
+        } else if (isSystemOrHomeContainer(dir)) {
+          descend = true;
         } else if (confirmedMap.has(key)) {
           descend = false;
+        } else if (await isGitLinkedWorktree(dir)) {
+          descend = false;
         } else {
-          const kind = await classifyDirEntries(dir);
-          if (kind === 'confirmed') {
+          const cls = await inspectDirClassification(dir);
+          if (cls.kind === 'confirmed') {
+            const proj = await inspectLocalProject(dir, 'pc-scan', {
+              confidence: 'confirmed',
+              maxWalkFiles: 1500
+            });
             if (confirmedMap.size < 250) {
-              const proj = await inspectLocalProject(dir, 'pc-scan', {
-                confidence: 'confirmed',
-                maxWalkFiles: 500
-              });
               confirmedMap.set(key, proj);
               st.foundConfirmed += 1;
             }
-            descend = false;
-          } else if (kind === 'possible' && !possibleMap.has(key) && possibleMap.size < 120) {
+            descend = !cls.stopDescend;
+          } else if (cls.kind === 'possible' && !possibleMap.has(key) && possibleMap.size < 120) {
             const proj = await inspectPossibleFolderFast(dir);
             possibleMap.set(key, proj);
             st.foundPossible += 1;
@@ -1907,7 +2182,7 @@ export async function scanAllDrives({
     }
   }
 
-  const confirmed = Array.from(confirmedMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+  const confirmed = pruneNestedChildProjects(Array.from(confirmedMap.values()));
   const possible = Array.from(possibleMap.values())
     .filter((p) => !confirmedMap.has(normKey(p.path)))
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -1982,10 +2257,10 @@ export async function inspectProjectBreakdown(
     }
   }
 
-  const totalTokens = Math.max(0, Math.round(totalChars / 4));
+  const totalTokens = Math.max(0, Math.round(totalChars / 2.7));
   const folders = Array.from(folderMap.values())
     .map((f) => {
-      const tokens = Math.max(1, Math.round(f.chars / 4));
+      const tokens = Math.max(1, Math.round(f.chars / 2.7));
       return {
         name: f.name,
         files: f.files,

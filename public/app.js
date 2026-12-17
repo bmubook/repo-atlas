@@ -24,6 +24,7 @@ const state = {
   lastScanInfo: null,
   lastScanProgress: null,
   activeScanId: null,
+  scannedAt: null,
   restoredFromCache: false,
   batchPlan: null,
   activeLens: 'catalog',
@@ -39,8 +40,17 @@ const state = {
   severityFilter: 'all',
   sessionId: null,
   portfolioAnalysis: null,
+  snapGate: null,
+  snapGateCollapsed: false,
+  boardViewMode: 'compact',
   xrayAnalysis: null,
   xrayProjectName: '',
+  xrayProjectPath: '',
+  xrayHistory: {},
+  triageResult: null,
+  triageTelemetry: null,
+  multiBatchCount: 0,
+  localSearch: '',
   lastTelemetry: null,
   lastTimings: null,
   lastPackStats: null,
@@ -60,6 +70,9 @@ const NAV_GH_USER_KEY = 'ra-nav-gh-user';
 const NAV_ACTIVE_TAB_KEY = 'ra-nav-active-tab';
 const DISCOVERY_CACHE_KEY = 'ra-discovery-cache-v1';
 const RESULTS_CACHE_KEY = 'ra-results-cache-v1';
+const AUTO_TRIAGE_KEY = 'ra-auto-triage-v1';
+const SNAP_COLLAPSED_KEY = 'ra-snap-collapsed-v1';
+const BOARD_VIEW_KEY = 'ra-board-view-v1';
 // Legacy sessionStorage keys kept only for one-time migration
 const TAB_SOURCE_KEY = 'ra-tab-source';
 const TAB_GH_DONE_KEY = 'ra-tab-gh-done';
@@ -67,6 +80,58 @@ const TAB_GH_USER_KEY = 'ra-tab-gh-user';
 const TAB_RESULTS_KEY = 'ra-tab-results';
 
 let discoverySyncTimer = null;
+
+function isAutoTriageEnabled() {
+  try {
+    const v = localStorage.getItem(AUTO_TRIAGE_KEY);
+    return v === null ? true : v === '1';
+  } catch {
+    return true;
+  }
+}
+
+function getAiExcludedInfoMap() {
+  const map = new Map();
+  const tr = state.triageResult;
+  if (!tr || !Array.isArray(tr.excludedItems)) return map;
+  for (const it of tr.excludedItems) {
+    if (!it?.path || String(it.reason || '') === 'too_large') continue;
+    map.set(String(it.path).replace(/\//g, '\\').toLowerCase(), it);
+  }
+  return map;
+}
+
+function activeLocalProjects() {
+  const excludedMap = getAiExcludedInfoMap();
+  if (excludedMap.size === 0) return state.localProjects;
+  return state.localProjects.filter(
+    (p) => !excludedMap.has(String(p.path || '').replace(/\//g, '\\').toLowerCase())
+  );
+}
+
+function clearActiveAnalysisView() {
+  state.portfolioAnalysis = null;
+  state.snapGate = null;
+  state.xrayAnalysis = null;
+  state.xrayProjectName = '';
+  state.xrayProjectPath = '';
+  state.xrayHistory = {};
+  state.sessionId = null;
+  state.multiBatchCount = 0;
+  state.lastTelemetry = null;
+  state.lastTimings = null;
+  state.mapGraph = null;
+  state.mapLabel = { key: 'map.portfolio', vars: {} };
+  state.selectedNodeId = null;
+  persistTabResults();
+  renderSnapGate();
+  renderPortfolioBoard();
+  renderCrossRepo();
+  renderFindings();
+  renderTemplatesTab();
+  renderExportBar();
+  renderTelemetry();
+}
 
 function readJsonStorage(store, key) {
   try {
@@ -113,6 +178,9 @@ function buildDiscoverySnapshot() {
     severityFilter: state.severityFilter,
     customRoot: $('customRootInput')?.value?.trim() || '',
     lastScanInfo: state.lastScanInfo,
+    triageResult: state.triageResult,
+    triageTelemetry: state.triageTelemetry,
+    scannedAt: state.scannedAt,
     savedAt: new Date().toISOString()
   };
 }
@@ -144,6 +212,9 @@ function applyDiscoveryCache(cache) {
   state.githubRepos = githubRepos;
   state.githubSummary = cache.githubSummary && typeof cache.githubSummary === 'object' ? cache.githubSummary : null;
   state.lastScanInfo = cache.lastScanInfo && typeof cache.lastScanInfo === 'object' ? cache.lastScanInfo : null;
+  state.triageResult = cache.triageResult && typeof cache.triageResult === 'object' ? cache.triageResult : null;
+  state.triageTelemetry = cache.triageTelemetry && typeof cache.triageTelemetry === 'object' ? cache.triageTelemetry : null;
+  state.scannedAt = typeof cache.scannedAt === 'string' ? cache.scannedAt : null;
 
   const validLocalPaths = new Set([...localProjects, ...possibleProjects].map((p) => p.path));
   const savedLocal = Array.isArray(cache.selectedLocalPaths) ? cache.selectedLocalPaths : [];
@@ -179,7 +250,12 @@ async function clearDiscoveryAndRescan() {
   state.lastScanInfo = null;
   state.lastScanProgress = null;
   state.batchPlan = null;
+  state.triageResult = null;
+  state.triageTelemetry = null;
+  state.localSearch = '';
+  if ($('localSearchInput')) $('localSearchInput').value = '';
   state.aiFilter = 'ALL';
+  state.scannedAt = new Date().toISOString();
   state.restoredFromCache = false;
   try {
     localStorage.removeItem(DISCOVERY_CACHE_KEY);
@@ -191,9 +267,10 @@ async function clearDiscoveryAndRescan() {
   renderScanSummary();
   renderAiFilterChips();
   renderProjectChecklist();
+  renderTriageBanner();
   renderGithubList();
   renderSelectedCount();
-  renderPortfolioBoard();
+  clearActiveAnalysisView();
   await updatePackPreview();
   if (state.sourceMode === 'github') $('btnFetchGithub')?.focus();
   else $('btnAutoDetect')?.focus();
@@ -201,7 +278,8 @@ async function clearDiscoveryAndRescan() {
 
 function persistTabResults() {
   try {
-    if (!state.portfolioAnalysis && !state.xrayAnalysis && state.chatHistory.length === 0) {
+    const hasHistory = Object.keys(state.xrayHistory || {}).length > 0;
+    if (!state.portfolioAnalysis && !state.xrayAnalysis && !state.snapGate && !hasHistory && state.chatHistory.length === 0) {
       localStorage.removeItem(RESULTS_CACHE_KEY);
       sessionStorage.removeItem(TAB_RESULTS_KEY);
       return;
@@ -213,8 +291,12 @@ function persistTabResults() {
         activeLens: state.activeLens,
         sessionId: state.sessionId,
         portfolioAnalysis: state.portfolioAnalysis,
+        snapGate: state.snapGate,
         xrayAnalysis: state.xrayAnalysis,
         xrayProjectName: state.xrayProjectName,
+        xrayProjectPath: state.xrayProjectPath,
+        xrayHistory: state.xrayHistory,
+        multiBatchCount: state.multiBatchCount,
         lastTelemetry: state.lastTelemetry,
         lastTimings: state.lastTimings,
         lastPackStats: state.lastPackStats,
@@ -321,7 +403,7 @@ function localizeErrorMessage(message) {
   if (/401|403|unauthorized|invalid.*api.?key|bad credentials/i.test(raw)) {
     return t('err.authInvalid');
   }
-  if (/session expired|not found/i.test(raw)) {
+  if (/session expired|analysis session.*not found/i.test(raw)) {
     return t('err.sessionExpired');
   }
   if (/429|rate limit|too many requests/i.test(raw)) {
@@ -335,6 +417,9 @@ function localizeErrorMessage(message) {
   }
   if (/fetch failed|networkerror|failed to fetch|ECONNREFUSED|ENOTFOUND/i.test(raw)) {
     return t('err.network');
+  }
+  if (/\b(500|502|503|504)\b|internal server error|bad gateway|service unavailable|subq snap api error/i.test(raw)) {
+    return t('err.server');
   }
   return raw;
 }
@@ -456,7 +541,7 @@ function setLoading(
 }
 
 function applyStreamStageToUi(evt, ac, batchPrefix = '') {
-  if (!evt) return;
+  if (!evt || evt.stage === 'heartbeat') return;
   const prefix = batchPrefix ? `${batchPrefix} · ` : '';
   if (evt.stage === 'cloning') {
     const ratio = evt.total > 0 ? (evt.current || 1) / evt.total : 0.2;
@@ -493,7 +578,7 @@ function applyStreamStageToUi(evt, ac, batchPrefix = '') {
       true,
       prefix + t('loading.stageStreaming', { ttft, chars: fmt(chars) }),
       ac,
-      { keepTimer: true, progressPct: pct, maxTimeoutSec: 360, phasesNote: loadingStateMeta.phasesNote }
+      { keepTimer: true, progressPct: pct, maxTimeoutSec: loadingStateMeta.maxTimeoutSec || 600, phasesNote: loadingStateMeta.phasesNote }
     );
   } else if (evt.stage === 'retrying') {
     loadingStateMeta.savantWaitStartedAt = Date.now();
@@ -658,9 +743,22 @@ function renderStage() {
   $('paneLocal').hidden = !isLocal;
   $('paneGithub').hidden = isLocal;
   $('aiFilterChips').hidden = !isLocal;
+  $('localSearchRow')?.toggleAttribute('hidden', !isLocal);
+  $('btnAiTriage')?.classList.toggle('hidden', !isLocal || state.localProjects.length < 2);
+  $('autoTriageWrap')?.classList.toggle('hidden', !isLocal);
+  $('triageBanner')?.classList.toggle('hidden', !isLocal || !state.triageResult);
   $('projectChecklist').hidden = !isLocal;
   $('ghRepoList').hidden = isLocal;
-  if (!isLocal) $('possibleDetails').hidden = true;
+  if (!isLocal) {
+    $('possibleDetails').hidden = true;
+    const exDetails = $('aiExcludedDetails');
+    if (exDetails) exDetails.hidden = true;
+  }
+}
+
+function sameLocalPath(a, b) {
+  if (!a || !b) return false;
+  return String(a).replace(/\//g, '\\').toLowerCase() === String(b).replace(/\//g, '\\').toLowerCase();
 }
 
 function selectSourceMode(mode) {
@@ -679,23 +777,18 @@ function selectSourceMode(mode) {
 
   if (mode === 'local' || mode === 'github') {
     const cached = readJsonStorage(localStorage, DISCOVERY_CACHE_KEY);
-    const hasMatchingModeCache =
-      cached &&
-      ((mode === 'local' && ((cached.localProjects?.length || 0) > 0 || (cached.possibleProjects?.length || 0) > 0)) ||
-        (mode === 'github' && (cached.githubRepos?.length || 0) > 0));
-    if (hasMatchingModeCache) {
+    if (mode === 'local' && state.localProjects.length === 0 && cached && ((cached.localProjects?.length || 0) > 0 || (cached.possibleProjects?.length || 0) > 0)) {
       applyDiscoveryCache(cached);
-    } else {
-      state.localProjects = [];
-      state.possibleProjects = [];
-      state.duplicateGroups = [];
-      state.githubRepos = [];
-      state.githubSummary = null;
-      state.selectedLocalPaths.clear();
-      state.selectedGithubRepos.clear();
-      state.lastScanInfo = null;
-      state.restoredFromCache = false;
+    } else if (mode === 'github' && state.githubRepos.length === 0 && cached && (cached.githubRepos?.length || 0) > 0) {
+      state.githubRepos = cached.githubRepos;
+      state.githubSummary = cached.githubSummary || null;
+      const validGh = new Set(state.githubRepos.map((r) => r.fullName));
+      state.selectedGithubRepos = new Set((cached.selectedGithubRepos || []).filter((n) => validGh.has(n)));
     }
+  }
+
+  if (state.selectedLocalPaths.size > 0 || state.selectedGithubRepos.size > 0) {
+    state.lastPackStats = computeInstantPackStats();
   }
 
   renderAll();
@@ -832,15 +925,22 @@ function selectedTotal() {
 }
 
 function renderSelectedCount() {
-  const totalDiscovered =
-    state.sourceMode === 'github'
-      ? state.githubRepos.length
-      : state.localProjects.length + state.possibleProjects.length;
-  $('selectedCountBadge').textContent = t('disc.count', {
-    selected: fmt(selectedTotal()),
-    total: fmt(totalDiscovered)
-  });
-  $('btnClearRescan')?.classList.toggle('hidden', totalDiscovered === 0);
+  const rawLocalTotal = state.localProjects.length + state.possibleProjects.length;
+  const activeTotal = activeLocalProjects().length + state.possibleProjects.length;
+  const totalDiscovered = state.sourceMode === 'github' ? state.githubRepos.length : activeTotal;
+  const excludedCount = state.sourceMode === 'github' ? 0 : getAiExcludedInfoMap().size;
+  $('selectedCountBadge').textContent =
+    excludedCount > 0
+      ? t('disc.countWithExcluded', {
+          selected: fmt(selectedTotal()),
+          total: fmt(totalDiscovered),
+          excluded: fmt(excludedCount)
+        })
+      : t('disc.count', {
+          selected: fmt(selectedTotal()),
+          total: fmt(totalDiscovered)
+        });
+  $('btnClearRescan')?.classList.toggle('hidden', (state.sourceMode === 'github' ? state.githubRepos.length : rawLocalTotal) === 0);
   renderRunState();
   renderSteps();
   renderTemplatesTab();
@@ -865,6 +965,8 @@ function renderRunState() {
   const n = selectedTotal();
   const blocked = state.loading || n === 0;
   $('btnRunPortfolio').disabled = blocked;
+  const snapBtn = $('btnRunSnapGate');
+  if (snapBtn) snapBtn.disabled = blocked;
   $('btnRunSingleXray').disabled = blocked;
   $('runHint').hidden = n > 0;
   const label = getRunPortfolioLabelText();
@@ -998,9 +1100,10 @@ async function openProjectFolder(dirPath) {
 function renderAiFilterChips() {
   const counts = new Map();
   let dupCount = 0;
-  for (const p of state.localProjects) {
+  const active = activeLocalProjects();
+  for (const p of active) {
     for (const tool of p.aiTools || []) counts.set(tool, (counts.get(tool) || 0) + 1);
-    if (p.duplicateInfo || p.similarGithubRepo) dupCount += 1;
+    if (p.duplicateInfo) dupCount += 1;
   }
 
   const container = $('aiFilterChips');
@@ -1022,9 +1125,13 @@ function renderAiFilterChips() {
   if (state.localProjects.length === 0) {
     $('btnAuditDuplicates').classList.add('hidden');
     $('btnSelectNewestOnly').classList.add('hidden');
+    $('btnAiTriage')?.classList.add('hidden');
     return;
   }
-  make('ALL', `${t('disc.all')} (${fmt(state.localProjects.length)})`);
+  if (state.aiFilter !== 'ALL' && state.aiFilter !== 'DUPLICATES' && !counts.has(state.aiFilter)) {
+    state.aiFilter = 'ALL';
+  }
+  make('ALL', `${t('disc.all')} (${fmt(active.length)})`);
   if (dupCount > 0) {
     make('DUPLICATES', t('disc.duplicatesChip', { n: fmt(dupCount) }));
   }
@@ -1032,17 +1139,25 @@ function renderAiFilterChips() {
 
   $('btnAuditDuplicates').classList.toggle('hidden', dupCount === 0);
   $('btnSelectNewestOnly').classList.toggle('hidden', dupCount === 0);
+  $('btnAiTriage')?.classList.toggle('hidden', state.localProjects.length < 2 || state.sourceMode === 'github');
 }
 
 function filteredLocalProjects() {
-  if (state.aiFilter === 'ALL') return state.localProjects;
+  let base = activeLocalProjects();
   if (state.aiFilter === 'DUPLICATES') {
-    return state.localProjects.filter((p) => p.duplicateInfo || p.similarGithubRepo);
+    base = base.filter((p) => Boolean(p.duplicateInfo));
+  } else if (state.aiFilter !== 'ALL') {
+    base = base.filter((p) => (p.aiTools || []).includes(state.aiFilter));
   }
-  return state.localProjects.filter((p) => (p.aiTools || []).includes(state.aiFilter));
+  const q = (state.localSearch || '').trim().toLowerCase();
+  if (!q) return base;
+  return base.filter((p) => {
+    const hay = `${p.name || ''} ${p.path || ''} ${(p.techStack || []).join(' ')} ${p.localDescription || ''}`.toLowerCase();
+    return hay.includes(q);
+  });
 }
 
-function buildProjectCheckboxItem(p) {
+function buildProjectCheckboxItem(p, { excludedInfo = null } = {}) {
   const row = document.createElement('div');
   row.className = 'project-item';
   row.title = p.path;
@@ -1080,6 +1195,13 @@ function buildProjectCheckboxItem(p) {
   const simGhBadge = p.similarGithubRepo
     ? `<span class="dup-gh-match">${esc(t('disc.matchesGithub', { repo: p.similarGithubRepo.fullName }))}</span>`
     : '';
+  let triageReasonBadge = '';
+  if (excludedInfo) {
+    const rCode = String(excludedInfo.reason || 'noise');
+    const rKey = `triage.reason.${rCode}`;
+    const rLabel = t(rKey) !== rKey ? t(rKey) : rCode;
+    triageReasonBadge = `<span class="triage-reason-pill" title="${esc(excludedInfo.detail || '')}">${esc(rLabel)}</span>`;
+  }
   const dateStr = formatShortDate(p.latestActivityDate);
 
   const showSplitBtn = (p.estimatedTokens || 0) >= 500_000;
@@ -1103,6 +1225,7 @@ function buildProjectCheckboxItem(p) {
       <div class="project-item-meta">
         ${typeBadge}
         ${ghBadge}
+        ${triageReasonBadge}
         ${svcBadges}
         ${dupBadge}
         ${simGhBadge}
@@ -1113,6 +1236,7 @@ function buildProjectCheckboxItem(p) {
     </div>`;
   const cb = row.querySelector('input');
   cb.addEventListener('change', async () => {
+    state.batchPlan = null;
     if (cb.checked) state.selectedLocalPaths.add(p.path);
     else state.selectedLocalPaths.delete(p.path);
     renderSelectedCount();
@@ -1145,7 +1269,35 @@ function renderProjectChecklist() {
       list.appendChild(buildProjectCheckboxItem(p));
     }
   }
+  renderAiExcludedChecklist();
   renderPossibleChecklist();
+}
+
+function renderAiExcludedChecklist() {
+  const details = $('aiExcludedDetails');
+  const summary = $('aiExcludedSummary');
+  const list = $('aiExcludedChecklist');
+  if (!details || !summary || !list) return;
+  const excludedMap = getAiExcludedInfoMap();
+  const excludedProjects = excludedMap.size > 0 && state.sourceMode !== 'github'
+    ? state.localProjects
+        .map((p) => ({
+          project: p,
+          info: excludedMap.get(String(p.path || '').replace(/\//g, '\\').toLowerCase())
+        }))
+        .filter((x) => Boolean(x.info))
+    : [];
+  if (excludedProjects.length === 0) {
+    details.hidden = true;
+    list.innerHTML = '';
+    return;
+  }
+  details.hidden = false;
+  summary.textContent = t('triage.excludedSection', { n: fmt(excludedProjects.length) });
+  list.innerHTML = '';
+  for (const { project, info } of excludedProjects) {
+    list.appendChild(buildProjectCheckboxItem(project, { excludedInfo: info }));
+  }
 }
 
 function renderPossibleChecklist() {
@@ -1311,8 +1463,8 @@ function computeInstantPackStats() {
       maxContextTokens: SAVANT_MAX_TOKENS,
       pctOfWindow,
       perProjectStats: [],
-      redactedFilesCount: state.lastPackStats?.redactedFilesCount || 0,
-      redactedPatternsCount: state.lastPackStats?.redactedPatternsCount || 0,
+      redactedFilesCount: 0,
+      redactedPatternsCount: 0,
       truncatedFilesCount: 0,
       skippedLargeFilesCount: 0,
       unclonedGithubCount: selectedGh.length
@@ -1333,8 +1485,8 @@ function computeInstantPackStats() {
     maxContextTokens: SAVANT_MAX_TOKENS,
     pctOfWindow,
     perProjectStats: [],
-    redactedFilesCount: state.lastPackStats?.redactedFilesCount || 0,
-    redactedPatternsCount: state.lastPackStats?.redactedPatternsCount || 0,
+    redactedFilesCount: 0,
+    redactedPatternsCount: 0,
     truncatedFilesCount: 0,
     skippedLargeFilesCount: 0,
     unclonedGithubCount: 0
@@ -1430,7 +1582,6 @@ function selectNewestCopiesOnly() {
   for (const p of state.localProjects) {
     if (p.duplicateInfo?.role !== 'older_duplicate') keepPaths.add(p.path);
   }
-  for (const p of state.possibleProjects) keepPaths.add(p.path);
   state.selectedLocalPaths = keepPaths;
   renderProjectChecklist();
   renderPortfolioBoard();
@@ -1481,7 +1632,7 @@ async function updatePackPreview() {
   }
 
   // Only fetch exact secret-redaction count in background when <= 10 local projects selected
-  if (state.selectedLocalPaths.size === 0 || state.selectedLocalPaths.size > 10) return;
+  if (state.sourceMode === 'github' || state.selectedLocalPaths.size === 0 || state.selectedLocalPaths.size > 10) return;
 
   state.previewTimer = setTimeout(async () => {
     const ac = new AbortController();
@@ -1491,7 +1642,7 @@ async function updatePackPreview() {
         '/api/pack/preview',
         {
           projectPaths: Array.from(state.selectedLocalPaths),
-          githubRepos: Array.from(state.selectedGithubRepos)
+          githubRepos: []
         },
         { signal: ac.signal }
       );
@@ -1558,11 +1709,63 @@ function renderGithubList() {
   renderXrayPicker();
 }
 
+function isValidObj(x) {
+  return Boolean(x && typeof x === 'object' && !Array.isArray(x));
+}
+
+function isValidFinding(f) {
+  return Boolean(
+    isValidObj(f) && (String(f.title || '').trim() || String(f.impact || '').trim())
+  );
+}
+
+function sanitizeExportSlug(name) {
+  return (
+    String(name || 'project')
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'project'
+  );
+}
+
+function findMatchingSnapResult(projectName, projectPath) {
+  const results = state.snapGate?.results;
+  if (!Array.isArray(results) || results.length === 0) return null;
+  return (
+    results.find(
+      (r) =>
+        (projectPath && r?.path && sameLocalPath(r.path, projectPath)) ||
+        (projectName && r?.name && String(r.name).toLowerCase() === String(projectName).toLowerCase())
+    ) || null
+  );
+}
+
+function resolveExportScope(requestedScope = 'auto') {
+  if (requestedScope === 'xray' && state.xrayAnalysis) return 'xray';
+  if (requestedScope === 'portfolio' && (state.portfolioAnalysis || state.snapGate)) return 'portfolio';
+  const activePane = mainTabs?.activePane?.() || '';
+  if (activePane === 'tab-findings' && state.xrayAnalysis) return 'xray';
+  if (state.portfolioAnalysis || state.snapGate) return 'portfolio';
+  if (state.xrayAnalysis) return 'xray';
+  return 'all';
+}
+
+function getExportLabelForScope(scope) {
+  if (scope === 'xray') return t('export.labelProject', { name: state.xrayProjectName || 'Repository' });
+  if (scope === 'portfolio') return t('export.labelPortfolio');
+  return t('export.label');
+}
+
 function renderExportBar() {
   const bar = $('exportResultsBar');
   if (!bar) return;
-  const hasResults = Boolean(state.portfolioAnalysis || state.xrayAnalysis);
+  const hasResults = Boolean(state.portfolioAnalysis || state.xrayAnalysis || state.snapGate);
   bar.classList.toggle('hidden', !hasResults);
+  if (hasResults) {
+    const scope = resolveExportScope('auto');
+    const lbl = bar.querySelector('.cached-lens-label');
+    if (lbl) lbl.textContent = getExportLabelForScope(scope);
+  }
   if (!hasResults) {
     const fb = $('exportFeedback');
     if (fb) {
@@ -1572,6 +1775,50 @@ function renderExportBar() {
   }
 }
 
+function createInlineExportActions(scope = 'auto') {
+  const labelText = getExportLabelForScope(scope);
+  const wrap = document.createElement('div');
+  wrap.className = 'inline-export-actions';
+  wrap.setAttribute('role', 'group');
+  wrap.setAttribute('aria-label', labelText);
+
+  const label = document.createElement('span');
+  label.className = 'cached-lens-label';
+  label.textContent = labelText;
+
+  const btnHandoff = document.createElement('button');
+  btnHandoff.type = 'button';
+  btnHandoff.className = 'btn btn-primary btn-sm';
+  btnHandoff.textContent = t('export.agentHandoff');
+  btnHandoff.addEventListener('click', () => exportAgentHandoffMarkdown({ scope }));
+
+  const btnMd = document.createElement('button');
+  btnMd.type = 'button';
+  btnMd.className = 'btn btn-secondary btn-sm';
+  btnMd.textContent = t('export.md');
+  btnMd.addEventListener('click', () => exportReportMarkdown({ scope }));
+
+  const btnJson = document.createElement('button');
+  btnJson.type = 'button';
+  btnJson.className = 'btn btn-secondary btn-sm';
+  btnJson.textContent = t('export.json');
+  btnJson.addEventListener('click', () => exportReportJson({ scope }));
+
+  const btnDisk = document.createElement('button');
+  btnDisk.type = 'button';
+  btnDisk.className = 'btn btn-outline btn-sm';
+  btnDisk.textContent = t('export.saveDisk');
+  btnDisk.addEventListener('click', () => saveReportToDisk({ scope }));
+
+  const fb = document.createElement('span');
+  fb.className = 'hint hidden inline-export-feedback';
+  fb.style.margin = '0';
+  fb.setAttribute('role', 'status');
+
+  wrap.append(label, btnHandoff, btnMd, btnJson, btnDisk, fb);
+  return wrap;
+}
+
 function renderXrayPicker() {
   const bar = $('xrayPickerBar');
   const sel = $('xrayProjectSelect');
@@ -1579,13 +1826,21 @@ function renderXrayPicker() {
   if (!bar || !sel || !btn) return;
 
   const isGh = state.sourceMode === 'github';
+  const allLocal = [...state.localProjects, ...state.possibleProjects];
+  const dupNames = new Set();
+  const seenLocalNames = new Set();
+  for (const p of allLocal) {
+    const k = (p.name || '').toLowerCase();
+    if (seenLocalNames.has(k)) dupNames.add(k);
+    seenLocalNames.add(k);
+  }
   const items = isGh
     ? state.githubRepos.map((r) => ({ value: r.fullName, label: r.fullName, selected: state.selectedGithubRepos.has(r.fullName) }))
-    : [...state.localProjects, ...state.possibleProjects].map((p) => ({
-        value: p.path,
-        label: p.name,
-        selected: state.selectedLocalPaths.has(p.path)
-      }));
+    : allLocal.map((p) => {
+        const parent = String(p.path || '').replace(/\\/g, '/').split('/').slice(-2, -1)[0] || '';
+        const label = dupNames.has((p.name || '').toLowerCase()) && parent ? `${p.name} (${parent})` : p.name;
+        return { value: p.path, label, selected: state.selectedLocalPaths.has(p.path) };
+      });
 
   if (items.length === 0) {
     bar.classList.add('hidden');
@@ -1599,6 +1854,9 @@ function renderXrayPicker() {
 
   if (prev && items.some((it) => it.value === prev)) {
     sel.value = prev;
+  } else if (state.xrayProjectPath && items.some((it) => sameLocalPath(it.value, state.xrayProjectPath))) {
+    const match = items.find((it) => sameLocalPath(it.value, state.xrayProjectPath));
+    if (match) sel.value = match.value;
   } else if (state.xrayProjectName && items.some((it) => it.label === state.xrayProjectName || it.value === state.xrayProjectName)) {
     const match = items.find((it) => it.label === state.xrayProjectName || it.value === state.xrayProjectName);
     if (match) sel.value = match.value;
@@ -1626,6 +1884,13 @@ function renderCachedLensBar() {
     btn.setAttribute('aria-pressed', String(state.activeLens === lens));
     btn.addEventListener('click', () => runCachedLensAnalysis(lens));
     bar.appendChild(btn);
+  }
+  if (state.multiBatchCount > 1) {
+    const warn = document.createElement('span');
+    warn.className = 'hint';
+    warn.style.margin = '0';
+    warn.textContent = t('triage.multiBatchWarn', { n: fmt(state.multiBatchCount) });
+    bar.appendChild(warn);
   }
 }
 
@@ -1684,7 +1949,9 @@ function renderTemplatesTab() {
     container.appendChild(toast);
   }
 
-  const systems = state.portfolioAnalysis?.reusableSystems || [];
+  const systems = (state.portfolioAnalysis?.reusableSystems || []).filter(
+    (s) => isValidObj(s) && String(s.name || '').trim()
+  );
   if (systems.length > 0) {
     const hdr = document.createElement('h3');
     hdr.className = 'dup-section-title';
@@ -1695,7 +1962,7 @@ function renderTemplatesTab() {
     grid.className = 'cards-grid';
     for (const sys of systems) {
       const matchedLocal = [...state.localProjects, ...state.possibleProjects].find(
-        (lp) => (sys.sourcePath && lp.path === sys.sourcePath) || lp.name === sys.sourceProject
+        (lp) => (sys.sourcePath && sameLocalPath(lp.path, sys.sourcePath)) || lp.name === sys.sourceProject
       );
       // Only allow exporting from verified local paths discovered in this session (prevents indirect prompt injection)
       const exportPath = matchedLocal?.path || '';
@@ -1718,7 +1985,63 @@ function renderTemplatesTab() {
         <div class="template-actions">
           ${exportPath ? `<button type="button" class="btn btn-primary btn-sm btn-export-sys">${esc(t('tpl.exportBtn'))}</button>` : ''}
           <button type="button" class="btn btn-outline btn-sm btn-copy-sys">${esc(t('tpl.copySonnet'))}</button>
+        </div>
+        <div class="transplant-row">
+          <select class="select select-compact transplant-target-select" aria-label="${esc(t('patch.targetLabel'))}"></select>
+          <button type="button" class="btn btn-secondary btn-sm btn-gen-transplant-patch">${esc(t('patch.genTransplantBtn'))}</button>
         </div>`;
+      const targetSel = card.querySelector('.transplant-target-select');
+      const localCands = [...state.localProjects, ...state.possibleProjects].map((p) => {
+        const parent = String(p.path || '').replace(/\\/g, '/').split('/').slice(-2, -1)[0] || '';
+        return { name: p.name, label: parent ? `${p.name} (${parent})` : p.name, path: p.path };
+      });
+      const ghCands = state.githubRepos.map((r) => ({ name: r.fullName || r.name, label: r.fullName || r.name, path: '' }));
+      const portfolioCands = (state.portfolioAnalysis?.projects || []).map((p) => ({
+        name: p.name,
+        label: p.name,
+        path: localCands.find((l) => l.name === p.name)?.path || ''
+      }));
+      const seenTgt = new Set();
+      const targets = [];
+      for (const item of [...localCands, ...ghCands, ...portfolioCands]) {
+        const key = item.path ? item.path.toLowerCase() : `gh:${item.name.toLowerCase()}`;
+        if (!item.name || seenTgt.has(key)) continue;
+        seenTgt.add(key);
+        targets.push(item);
+      }
+      const nonSourceTargets = targets.filter((it) => it.name !== sys.sourceProject);
+      const listTargets = nonSourceTargets.length > 0 ? nonSourceTargets : targets;
+      if (listTargets.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = t('patch.noTarget');
+        targetSel.appendChild(opt);
+        card.querySelector('.btn-gen-transplant-patch').disabled = true;
+      } else {
+        for (const tg of listTargets) {
+          const opt = document.createElement('option');
+          opt.value = tg.name;
+          opt.dataset.path = tg.path || '';
+          opt.textContent = tg.label || tg.name;
+          targetSel.appendChild(opt);
+        }
+      }
+      card.querySelector('.btn-gen-transplant-patch')?.addEventListener('click', () => {
+        const chosenOpt = targetSel.selectedOptions?.[0];
+        const targetProject = chosenOpt?.value || '';
+        const targetPath = chosenOpt?.dataset?.path || '';
+        if (!targetProject) {
+          showError(t('patch.noTarget'));
+          return;
+        }
+        generatePatchAction({
+          mode: 'transplant',
+          system: sys,
+          sourceProject: sys.sourceProject || '',
+          targetProject,
+          targetPath
+        });
+      });
       card.querySelector('.btn-export-sys')?.addEventListener('click', () =>
         exportTemplateAction({
           name: sys.name,
@@ -1826,7 +2149,290 @@ function renderTelemetry() {
   renderCachedLensBar();
 }
 
-const STATUSES = ['all', 'ready', 'incomplete', 'dead', 'archived'];
+const STATUSES = ['all', 'ready', 'almost_ready', 'incomplete', 'dead', 'archived'];
+
+function normalizeProjectStatus(p) {
+  const raw = String(p?.status || 'incomplete');
+  const pct = p?.readinessPct == null ? null : Number(p.readinessPct);
+  if (raw === 'almost_ready') return 'almost_ready';
+  if (raw === 'incomplete' && pct !== null && pct >= 70) return 'almost_ready';
+  return ['ready', 'almost_ready', 'incomplete', 'dead', 'archived'].includes(raw) ? raw : 'incomplete';
+}
+
+function getXrayHistoryKey(name, projPath) {
+  const p = String(projPath || '').trim().replace(/\//g, '\\').toLowerCase();
+  if (p) return p;
+  return String(name || '').trim().toLowerCase();
+}
+
+function rememberXrayResult(record) {
+  if (!record || !record.analysis || !isValidObj(record.analysis)) return;
+  const key = getXrayHistoryKey(record.project?.name || '', record.project?.path || record.project?.fullName || '');
+  if (!key) return;
+  if (!state.xrayHistory || typeof state.xrayHistory !== 'object') state.xrayHistory = {};
+  const existing = state.xrayHistory[key];
+  if (existing && !existing.analysis?.parseWarning && record.analysis?.parseWarning) return;
+  const nextMs = record.savedAt ? Date.parse(record.savedAt) || 0 : Date.now();
+  const prevMs = existing?.savedAt ? Date.parse(existing.savedAt) || 0 : 0;
+  if (!existing || existing.analysis?.parseWarning || !record.analysis?.parseWarning || nextMs >= prevMs) {
+    state.xrayHistory[key] = record;
+  }
+}
+
+function findXrayForProject(name, projPath) {
+  const entries = Object.values(state.xrayHistory || {}).filter((x) => isValidObj(x) && isValidObj(x.analysis));
+  const found =
+    entries.find(
+      (x) =>
+        (projPath && x.project?.path && sameLocalPath(x.project.path, projPath)) ||
+        (projPath && x.project?.fullName && String(x.project.fullName).toLowerCase() === String(projPath).toLowerCase())
+    ) ||
+    entries.find((x) => name && x.project?.name && String(x.project.name).toLowerCase() === String(name).toLowerCase()) ||
+    null;
+  if (found) return found;
+  if (
+    state.xrayAnalysis &&
+    ((projPath && state.xrayProjectPath && sameLocalPath(state.xrayProjectPath, projPath)) ||
+      (name && state.xrayProjectName && String(state.xrayProjectName).toLowerCase() === String(name).toLowerCase()))
+  ) {
+    return {
+      sessionId: state.sessionId,
+      project: { name: state.xrayProjectName, path: state.xrayProjectPath },
+      analysis: state.xrayAnalysis,
+      telemetry: state.lastTelemetry,
+      timings: state.lastTimings,
+      packStats: state.lastPackStats,
+      savedAt: new Date().toISOString()
+    };
+  }
+  return null;
+}
+
+function openSavedXrayRecord(record) {
+  if (!record || !record.analysis) return;
+  if (record.sessionId) state.sessionId = record.sessionId;
+  state.xrayAnalysis = record.analysis;
+  state.lastWarningAnalysis = record.analysis;
+  state.xrayProjectName = record.project?.name || state.xrayProjectName || 'Repository';
+  state.xrayProjectPath = record.project?.path || state.xrayProjectPath || '';
+  if (record.telemetry) state.lastTelemetry = record.telemetry;
+  if (record.timings) state.lastTimings = record.timings;
+  if (record.packStats) state.lastPackStats = record.packStats;
+  state.mapGraph = record.analysis.architecture || state.mapGraph;
+  state.mapLabel = { key: 'map.repo', vars: { name: state.xrayProjectName } };
+  state.selectedNodeId = null;
+  state.severityFilter = 'all';
+  renderGauge();
+  renderWarnings();
+  renderTelemetry();
+  renderExportBar();
+  renderFindings();
+  renderArchitectureMap();
+  persistTabResults();
+  mainTabs.selectByPane('tab-findings');
+  focusResults();
+}
+
+function getProjectCardTone(status, pct, hasPct) {
+  if (status === 'ready') return 'ready';
+  if (status === 'dead' || status === 'archived') return 'danger';
+  if (status === 'almost_ready' || (hasPct && pct > 50)) return 'amber';
+  return 'danger';
+}
+
+function getSnapCardTone(choice, prodReady, matPct) {
+  if (choice === 'ship_now') return 'ready';
+  if (choice === 'salvage_and_archive') return 'danger';
+  if (prodReady || matPct > 50) return 'amber';
+  return 'danger';
+}
+
+function isAbsoluteProjectRootPath(p) {
+  const s = String(p || '').trim();
+  if (!s) return false;
+  const isAbs = /^[a-zA-Z]:[\\/]/.test(s) || s.startsWith('/');
+  if (!isAbs) return false;
+  if (/(^|[\\/])\.(claude|cursor|opencode|agents|agent|antigravity|github|vscode|aistudio)([\\/]|$)/i.test(s)) {
+    return false;
+  }
+  if (/\.(tsx?|jsx?|mjs|cjs|py|kt|java|dart|go|rs|md|json|ya?ml)$/i.test(s)) {
+    return false;
+  }
+  return true;
+}
+
+function isValidProjectDuplicateGroup(grp) {
+  if (!isValidObj(grp) || !Array.isArray(grp.copies)) return false;
+  const cleanCopies = grp.copies.filter((c) => {
+    if (!isValidObj(c) || !String(c.name || '').trim()) return false;
+    if (c.path && !isAbsoluteProjectRootPath(c.path)) return false;
+    return true;
+  });
+  const normRoot = (p) => String(p || '').trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const absRoots = cleanCopies.map((c) => normRoot(c.path)).filter(Boolean);
+  const nonNested = cleanCopies.filter((c) => {
+    const cp = normRoot(c.path);
+    return !cp || !absRoots.some((other) => other && other !== cp && cp.startsWith(other + '/'));
+  });
+  const distinctKeys = new Set(
+    nonNested.map((c) => normRoot(c.path) || `name:${String(c.name).trim().toLowerCase()}`)
+  );
+  if (distinctKeys.size < 2) return false;
+
+  const knownLocal = [...state.localProjects, ...state.possibleProjects];
+  const matchedLocals = nonNested
+    .map((c) =>
+      knownLocal.find(
+        (lp) =>
+          (c.path && lp.path && sameLocalPath(lp.path, c.path)) ||
+          (c.name && lp.name && lp.name.toLowerCase() === String(c.name).trim().toLowerCase())
+      )
+    )
+    .filter(Boolean);
+
+  if (matchedLocals.length >= 2) {
+    const uniqueLocalPaths = new Set(matchedLocals.map((lp) => normRoot(lp.path)));
+    if (uniqueLocalPaths.size < 2) return false;
+    const dupIds = new Set(matchedLocals.map((lp) => lp.duplicateInfo?.groupId).filter(Boolean));
+    if (dupIds.size === 0) return false;
+    const diffPkgs = new Set(matchedLocals.map((lp) => String(lp.packageName || '').toLowerCase()).filter(Boolean));
+    const diffSlugs = new Set(matchedLocals.map((lp) => String(lp.githubSlug || '').toLowerCase()).filter(Boolean));
+    if (diffPkgs.size > 1 && diffSlugs.size <= 0) return false;
+  }
+  return true;
+}
+
+function getProjectDuplicateInfo(name, localObj) {
+  const normName = String(name || '').trim().toLowerCase();
+  const localPath = localObj?.path || '';
+  if (localObj?.duplicateInfo) {
+    const d = localObj.duplicateInfo;
+    const isPrimary = d.role === 'newest';
+    const extraCopies = Math.max(1, (Number(d.peerCount) || 2) - 1);
+    const reasonKey = `dup.reason.${d.reason || 'similar_structure'}`;
+    const reasonLabel = t(reasonKey) !== reasonKey ? t(reasonKey) : (d.reason || '');
+    const repoSuffix = d.matchedGithubRepo ? ` (${d.matchedGithubRepo})` : '';
+    const ribbonText = isPrimary
+      ? t('card.dupPrimaryRibbon', { n: fmt(extraCopies) })
+      : d.newestName
+        ? t('card.dupCopyRibbon', { name: d.newestName })
+        : t('card.dupRibbon');
+    const noteText = isPrimary
+      ? `${t('card.dupPrimaryNote')} · ${reasonLabel}${repoSuffix}`
+      : `${
+          d.daysBehind > 0
+            ? t('disc.olderDupDays', { name: d.newestName || '', days: fmt(d.daysBehind) })
+            : t('disc.olderDup', { name: d.newestName || '' })
+        } · ${reasonLabel}${repoSuffix}`;
+    return {
+      isDuplicate: true,
+      role: isPrimary ? 'primary' : 'copy',
+      groupKey: d.groupId || `dup:${String(d.newestName || name).toLowerCase()}`,
+      primaryName: d.newestName || '',
+      daysBehind: Number(d.daysBehind) || 0,
+      ribbonText,
+      noteText,
+      tooltip: noteText
+    };
+  }
+  const dupGroups = (Array.isArray(state.portfolioAnalysis?.duplicateGroups)
+    ? state.portfolioAnalysis.duplicateGroups
+    : []
+  ).filter(isValidProjectDuplicateGroup);
+  for (const grp of dupGroups) {
+    if (!isValidObj(grp) || !Array.isArray(grp.copies)) continue;
+    const match = grp.copies.find(
+      (c) =>
+        isValidObj(c) &&
+        ((localPath && c.path && sameLocalPath(c.path, localPath)) ||
+          (normName && c.name && String(c.name).trim().toLowerCase() === normName))
+    );
+    if (match) {
+      const isPrimary =
+        match.verdict === 'keep_primary' ||
+        (grp.canonicalProject && String(grp.canonicalProject).trim().toLowerCase() === normName);
+      const extraCopies = Math.max(1, grp.copies.length - 1);
+      const ribbonText = isPrimary
+        ? t('card.dupPrimaryRibbon', { n: fmt(extraCopies) })
+        : grp.canonicalProject
+          ? t('card.dupCopyRibbon', { name: grp.canonicalProject })
+          : t('card.dupRibbon');
+      const noteText = [isPrimary ? t('card.dupPrimaryNote') : '', match.comparisonNote || grp.groupTitle]
+        .filter(Boolean)
+        .join(' · ') || t('card.dupRibbon');
+      return {
+        isDuplicate: true,
+        role: isPrimary ? 'primary' : 'copy',
+        groupKey: `pgrp:${String(grp.canonicalProject || grp.groupTitle || name).toLowerCase()}`,
+        primaryName: grp.canonicalProject || '',
+        daysBehind: isPrimary ? 0 : 1,
+        ribbonText,
+        noteText,
+        tooltip: noteText
+      };
+    }
+  }
+  const excluded = Array.isArray(state.triageResult?.excludedItems) ? state.triageResult.excludedItems : [];
+  const triDup = excluded.find(
+    (it) =>
+      String(it?.reason || '') === 'duplicate' &&
+      ((localPath && it?.path && sameLocalPath(it.path, localPath)) ||
+        (normName && it?.name && String(it.name).trim().toLowerCase() === normName))
+  );
+  if (triDup) {
+    const triNote = triDup.detail || t('card.dupRibbon');
+    return {
+      isDuplicate: true,
+      role: 'copy',
+      groupKey: '',
+      primaryName: '',
+      daysBehind: 0,
+      ribbonText: t('card.dupRibbon'),
+      noteText: triNote,
+      tooltip: triNote
+    };
+  }
+  return null;
+}
+
+function orderWithDuplicatesAdjacent(items, getDupMeta) {
+  const groups = new Map();
+  for (const item of items) {
+    const key = getDupMeta(item)?.groupKey;
+    if (!key) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  const emitted = new Set();
+  const out = [];
+  for (const item of items) {
+    const key = getDupMeta(item)?.groupKey;
+    if (!key) {
+      out.push(item);
+      continue;
+    }
+    if (emitted.has(key)) continue;
+    emitted.add(key);
+    const grpItems = [...groups.get(key)];
+    grpItems.sort((a, b) => {
+      const ma = getDupMeta(a);
+      const mb = getDupMeta(b);
+      if (ma?.role === 'primary' && mb?.role !== 'primary') return -1;
+      if (mb?.role === 'primary' && ma?.role !== 'primary') return 1;
+      return (ma?.daysBehind ?? 0) - (mb?.daysBehind ?? 0);
+    });
+    out.push(...grpItems);
+  }
+  return out;
+}
+
+function formatViewXrayLabel(savedXray) {
+  const validCount = (savedXray?.analysis?.findings || []).filter(isValidFinding).length;
+  const score = savedXray?.analysis?.healthScore;
+  return score != null
+    ? t('card.viewXrayResult', { score: fmt(score), n: fmt(validCount) })
+    : t('card.viewXrayResultNoScore', { n: fmt(validCount) });
+}
 
 function renderBoardFilter() {
   const bar = $('boardFilterBar');
@@ -1844,6 +2450,164 @@ function renderBoardFilter() {
     });
     bar.appendChild(b);
   }
+  const viewWrap = document.createElement('div');
+  viewWrap.className = 'board-view-toggle';
+  viewWrap.setAttribute('role', 'group');
+  for (const mode of [
+    { id: 'compact', key: 'board.viewCompact' },
+    { id: 'detailed', key: 'board.viewDetailed' }
+  ]) {
+    const vb = document.createElement('button');
+    vb.type = 'button';
+    vb.className = 'pill-filter';
+    vb.textContent = t(mode.key);
+    vb.setAttribute('aria-pressed', String(state.boardViewMode === mode.id));
+    vb.addEventListener('click', () => {
+      state.boardViewMode = mode.id;
+      try {
+        localStorage.setItem(BOARD_VIEW_KEY, mode.id);
+      } catch {
+        /* ignore storage error */
+      }
+      renderPortfolioBoard();
+    });
+    viewWrap.appendChild(vb);
+  }
+  bar.appendChild(viewWrap);
+}
+
+function renderSnapGate() {
+  const sec = $('snapGateSection');
+  if (!sec) return;
+  const sg = state.snapGate;
+  if (!sg || !Array.isArray(sg.results) || sg.results.length === 0) {
+    sec.classList.add('hidden');
+    sec.innerHTML = '';
+    return;
+  }
+
+  const sum = sg.summary || {};
+  const statsText = t('snap.stats', {
+    count: fmt(sum.totalEvaluated ?? sg.results.filter((r) => r.ok).length),
+    avgMs: fmt(sum.avgSnapMs ?? 0),
+    wallMs: fmt(sum.wallMs ?? 0),
+    tokens: fmt(sum.totalInputTokens ?? 0),
+    cost: Number(sum.totalCostUsd || 0).toFixed(6)
+  });
+
+  sec.classList.remove('hidden');
+  sec.classList.toggle('is-collapsed', Boolean(state.snapGateCollapsed));
+  const toggleText = state.snapGateCollapsed
+    ? t('snap.expand', { n: fmt(sg.results.length) })
+    : t('snap.collapse');
+  sec.innerHTML = `
+    <div class="snap-gate-head">
+      <div class="snap-gate-title">
+        <span>⚡ ${esc(t('snap.title'))}</span>
+        <span class="badge">${esc(t('snap.pricingHint'))}</span>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" id="btnToggleSnapGate" aria-expanded="${String(!state.snapGateCollapsed)}">${esc(toggleText)}</button>
+    </div>
+    <div class="snap-gate-stats">${esc(statsText)}</div>
+    <div class="snap-cards-grid" id="snapCardsGrid"></div>
+  `;
+
+  sec.querySelector('#btnToggleSnapGate')?.addEventListener('click', () => {
+    state.snapGateCollapsed = !state.snapGateCollapsed;
+    try {
+      localStorage.setItem(SNAP_COLLAPSED_KEY, state.snapGateCollapsed ? '1' : '0');
+    } catch {
+      /* ignore storage error */
+    }
+    renderSnapGate();
+  });
+
+  const grid = sec.querySelector('#snapCardsGrid');
+  const snapEntries = orderWithDuplicatesAdjacent(
+    sg.results.map((r) => {
+      const verifiedSnapLocal = r.path
+        ? [...state.localProjects, ...state.possibleProjects].find((lp) => sameLocalPath(lp.path, r.path))
+        : null;
+      const dupInfo = r.ok ? getProjectDuplicateInfo(r.name, verifiedSnapLocal) : null;
+      return { r, verifiedSnapLocal, dupInfo };
+    }),
+    (entry) => entry.dupInfo
+  );
+
+  for (const { r, verifiedSnapLocal, dupInfo } of snapEntries) {
+    const card = document.createElement('article');
+    if (!r.ok) {
+      card.className = 'snap-card card-tone-danger';
+      card.innerHTML = `
+        <div class="snap-card-top">
+          <span class="snap-card-name" dir="ltr">${esc(r.name)}</span>
+          <span class="snap-action-pill salvage_and_archive">${esc(t('err.title') || 'Error')}</span>
+        </div>
+        <div class="hint" style="margin:0">${esc(r.error || '')}</div>
+      `;
+      grid.appendChild(card);
+      continue;
+    }
+
+    const d = r.decisions || {};
+    const act = d.recommended_action || {};
+    const choice = ['ship_now', 'fix_blockers', 'salvage_and_archive', 'refactor_first'].includes(act.choice)
+      ? act.choice
+      : 'fix_blockers';
+    const actKey = `snap.action.${choice}`;
+    const actLabel = t(actKey) !== actKey ? t(actKey) : choice;
+
+    const prod = d.production_ready || {};
+    const xray = d.needs_deep_security_xray || {};
+    const risk = d.security_risk || {};
+    const mat = d.code_maturity || {};
+    const riskPct = Math.max(0, Math.min(100, Number(risk.normalizedPct) || 0));
+    const matPct = Math.max(0, Math.min(100, Number(mat.normalizedPct) || 0));
+    const snapTone = getSnapCardTone(choice, Boolean(prod.value), matPct);
+    const savedXray = findXrayForProject(r.name, r.path || r.fullName || '');
+    card.className = `snap-card card-tone-${snapTone}${dupInfo ? ' has-dup-ribbon' : ''}`;
+
+    card.innerHTML = `
+      ${dupInfo ? `<span class="dup-edge-ribbon${dupInfo.role === 'primary' ? ' is-primary' : ''}" title="${esc(dupInfo.tooltip)}">${esc(dupInfo.ribbonText)}</span>` : ''}
+      <div class="snap-card-top">
+        <span class="snap-card-name" dir="ltr">${esc(r.name)}</span>
+        <span class="snap-action-pill ${esc(choice)}">${esc(actLabel)}</span>
+      </div>
+      ${verifiedSnapLocal?.path ? `<div class="project-path-row"><span class="project-path-text" title="${esc(verifiedSnapLocal.path)}">${esc(shortenPath(verifiedSnapLocal.path))}</span></div>` : ''}
+      ${dupInfo?.noteText ? `<div class="dup-inline-note">${esc(dupInfo.noteText)}</div>` : ''}
+      <div class="snap-badges-row">
+        <span class="badge">${esc(t('snap.confidence', { pct: fmt(act.confidencePct ?? act.choiceProbabilityPct ?? 0) }))}</span>
+        <span class="snap-noul-pill ${prod.value ? 'ok' : 'warn'}">${esc(t('snap.prodReady'))}: ${esc(prod.value ? t('snap.yes') : t('snap.no'))} (${fmt(prod.probabilityPct ?? 0)}%)</span>
+        <span class="snap-noul-pill ${xray.value ? 'warn' : 'ok'}">${esc(t('snap.needsXray'))}: ${esc(xray.value ? t('snap.yes') : t('snap.no'))} (${fmt(xray.probabilityPct ?? 0)}%)</span>
+      </div>
+      <div class="snap-metrics">
+        <div class="snap-metric-row">
+          <div class="snap-metric-label"><span>${esc(t('snap.secRisk'))}</span><span dir="ltr">${esc(String(risk.score ?? 0))}/${esc(String(risk.maxScore ?? 2))} (${fmt(riskPct)}%)</span></div>
+          <div class="snap-meter-track"><div class="snap-meter-fill risk" style="width:${riskPct}%"></div></div>
+        </div>
+        <div class="snap-metric-row">
+          <div class="snap-metric-label"><span>${esc(t('snap.codeMaturity'))}</span><span dir="ltr">${esc(String(mat.score ?? 0))}/${esc(String(mat.maxScore ?? 2))} (${fmt(matPct)}%)</span></div>
+          <div class="snap-meter-track"><div class="snap-meter-fill" style="width:${matPct}%"></div></div>
+        </div>
+      </div>
+      <div class="snap-card-foot">
+        <span dir="ltr">${esc(t('snap.latencyMs', { ms: fmt(r.telemetry?.durationMs ?? 0) }))} · ${fmt(r.telemetry?.inputTokens ?? 0)} tok · $${Number(r.telemetry?.costUsd || 0).toFixed(6)}</span>
+        <div class="template-actions" style="margin:0">
+          ${savedXray ? `<button type="button" class="btn btn-sm btn-xray-result btn-snap-xray-view">${esc(formatViewXrayLabel(savedXray))}</button>` : ''}
+          <button type="button" class="btn btn-outline btn-sm btn-snap-xray">${esc(savedXray ? t('card.rescanXray') : t('snap.openXray'))}</button>
+          ${verifiedSnapLocal?.path ? `<button type="button" class="btn btn-outline btn-sm btn-snap-open-folder" aria-label="${esc(t('disc.openFolderAria', { name: r.name }))}"><span aria-hidden="true">📁</span> ${esc(t('disc.openFolder'))}</button>` : ''}
+        </div>
+      </div>
+    `;
+    card.querySelector('.btn-snap-xray-view')?.addEventListener('click', () => openSavedXrayRecord(savedXray));
+    card.querySelector('.btn-snap-xray')?.addEventListener('click', () => {
+      runSingleXray(r.path || '', r.fullName || '');
+    });
+    card.querySelector('.btn-snap-open-folder')?.addEventListener('click', () => {
+      if (verifiedSnapLocal?.path) openProjectFolder(verifiedSnapLocal.path);
+    });
+    grid.appendChild(card);
+  }
 }
 
 function renderPortfolioBoard() {
@@ -1854,7 +2618,7 @@ function renderPortfolioBoard() {
     ? state.githubRepos.length > 0
     : state.localProjects.length + state.possibleProjects.length > 0;
   if (!a) {
-    for (const id of ['kpiTotal', 'kpiReady', 'kpiIncomplete', 'kpiDead', 'kpiScore']) $(id).textContent = '—';
+    for (const id of ['kpiTotal', 'kpiReady', 'kpiAlmostReady', 'kpiIncomplete', 'kpiDead', 'kpiScore']) $(id).textContent = '—';
     $('portfolioSummaryBox').classList.add('hidden');
     $('boardFilterBar').classList.add('hidden');
     renderTelemetry();
@@ -1874,28 +2638,90 @@ function renderPortfolioBoard() {
     return;
   }
 
-  const projects = a.projects || [];
+  const projects = (a.projects || []).filter((p) => isValidObj(p) && String(p.name || '').trim());
+  if (projects.length === 0 && a.lens && a.lens !== 'catalog') {
+    $('kpiTotal').textContent = a.analyzedCount > 0 ? fmt(a.analyzedCount) : '—';
+    for (const id of ['kpiReady', 'kpiAlmostReady', 'kpiIncomplete', 'kpiDead', 'kpiScore']) $(id).textContent = '—';
+    const sum = $('portfolioSummaryBox');
+    sum.classList.toggle('hidden', !a.summary);
+    sum.textContent = a.summary || '';
+    if (a.summary) sum.appendChild(createInlineExportActions('portfolio'));
+    $('boardFilterBar').classList.add('hidden');
+    renderTelemetry();
+    grid.innerHTML = emptyState({
+      title: t('board.nonCatalogTitle'),
+      text: t('board.nonCatalogDesc')
+    });
+    const cta = document.createElement('button');
+    cta.type = 'button';
+    cta.className = 'btn btn-primary btn-lg welcome-run-cta';
+    cta.textContent = t('board.runCatalogCta');
+    cta.addEventListener('click', () => {
+      if (state.sessionId) runCachedLensAnalysis('catalog');
+      else runPortfolioBrain({ overrideLens: 'catalog' });
+    });
+    grid.querySelector('.empty-state')?.appendChild(cta);
+    return;
+  }
+
   $('kpiTotal').textContent = fmt(projects.length);
-  $('kpiReady').textContent = fmt(projects.filter((p) => p.status === 'ready').length);
-  $('kpiIncomplete').textContent = fmt(projects.filter((p) => p.status === 'incomplete').length);
-  $('kpiDead').textContent = fmt(projects.filter((p) => p.status === 'dead' || p.status === 'archived').length);
-  $('kpiScore').textContent = `${fmt(a.portfolioScore ?? 0)}/100`;
+  $('kpiReady').textContent = fmt(projects.filter((p) => normalizeProjectStatus(p) === 'ready').length);
+  const almostEl = $('kpiAlmostReady');
+  if (almostEl) almostEl.textContent = fmt(projects.filter((p) => normalizeProjectStatus(p) === 'almost_ready').length);
+  $('kpiIncomplete').textContent = fmt(projects.filter((p) => normalizeProjectStatus(p) === 'incomplete').length);
+  $('kpiDead').textContent = fmt(projects.filter((p) => {
+    const s = normalizeProjectStatus(p);
+    return s === 'dead' || s === 'archived';
+  }).length);
+  $('kpiScore').textContent = a.portfolioScore == null ? '—' : `${fmt(a.portfolioScore)}/100`;
 
   const sum = $('portfolioSummaryBox');
   sum.classList.remove('hidden');
-  sum.textContent = a.summary || '';
+  sum.innerHTML = a.parseWarning
+    ? `<div class="parse-warning-banner" role="alert">${esc(t('warn.parseFallback'))}</div><div>${esc(a.summary || '')}</div>`
+    : `<div>${esc(a.summary || '')}</div>`;
+  sum.appendChild(createInlineExportActions('portfolio'));
 
   $('boardFilterBar').classList.remove('hidden');
   renderBoardFilter();
   renderTelemetry();
 
-  const filtered = state.statusFilter === 'all' ? projects : projects.filter((p) => p.status === state.statusFilter);
+  const filtered = state.statusFilter === 'all' ? projects : projects.filter((p) => normalizeProjectStatus(p) === state.statusFilter);
+  const allLocal = [...state.localProjects, ...state.possibleProjects];
+  const claimedLocal = new Set();
+  const claimedGh = new Set();
+  const boardEntries = orderWithDuplicatesAdjacent(
+    filtered.map((p) => {
+      const pNameLow = String(p.name || '').trim().toLowerCase();
+      const pPathStr = String(p.path || '').trim();
+      const local =
+        (pPathStr && allLocal.find((lp) => lp.path && sameLocalPath(lp.path, pPathStr))) ||
+        allLocal.find((lp) => !claimedLocal.has(lp.path) && String(lp.name || '').trim().toLowerCase() === pNameLow) ||
+        allLocal.find((lp) => String(lp.name || '').trim().toLowerCase() === pNameLow) ||
+        null;
+      if (local?.path) claimedLocal.add(local.path);
+      const ghMatch = !local
+        ? state.githubRepos.find(
+            (gr) =>
+              (pPathStr && gr.fullName && gr.fullName.toLowerCase() === pPathStr.toLowerCase()) ||
+              (gr.fullName && gr.fullName.toLowerCase() === pNameLow)
+          ) ||
+          state.githubRepos.find((gr) => !claimedGh.has(gr.fullName) && String(gr.name || '').trim().toLowerCase() === pNameLow) ||
+          state.githubRepos.find((gr) => String(gr.name || '').trim().toLowerCase() === pNameLow) ||
+          null
+        : null;
+      if (ghMatch?.fullName) claimedGh.add(ghMatch.fullName);
+      const dupInfo = getProjectDuplicateInfo(p.name, local);
+      return { p, local, ghMatch, dupInfo };
+    }),
+    (entry) => entry.dupInfo
+  );
+  grid.classList.toggle('compact-view', state.boardViewMode === 'compact');
   grid.innerHTML = '';
-  for (const p of filtered) {
-    const pct = Math.max(0, Math.min(100, Number(p.readinessPct) || 0));
-    const status = ['ready', 'incomplete', 'dead', 'archived'].includes(p.status) ? p.status : 'incomplete';
-    const local = [...state.localProjects, ...state.possibleProjects].find((lp) => lp.name === p.name);
-    const ghMatch = !local ? state.githubRepos.find((gr) => gr.name === p.name || gr.fullName === p.name) : null;
+  for (const { p, local, ghMatch, dupInfo } of boardEntries) {
+    const hasPct = p.readinessPct != null && Number.isFinite(Number(p.readinessPct));
+    const pct = hasPct ? Math.max(0, Math.min(100, Number(p.readinessPct))) : 0;
+    const status = normalizeProjectStatus(p);
     const canXray = Boolean(local || ghMatch);
 
     const pTypeVal = p.projectType || local?.projectType || 'library';
@@ -1909,12 +2735,16 @@ function renderPortfolioBoard() {
       : '';
     const conceptText = p.concept || p.summary || local?.localDescription || '';
 
+    const savedXray = findXrayForProject(p.name, local?.path || ghMatch?.fullName || '');
+    const tone = getProjectCardTone(status, pct, hasPct);
+
     const card = document.createElement('article');
-    card.className = 'result-card';
+    card.className = `result-card card-tone-${tone}${dupInfo ? ' has-dup-ribbon' : ''}`;
     card.innerHTML = `
+      ${dupInfo ? `<span class="dup-edge-ribbon${dupInfo.role === 'primary' ? ' is-primary' : ''}" title="${esc(dupInfo.tooltip)}">${esc(dupInfo.ribbonText)}</span>` : ''}
       <div class="result-card-head">
         <h3>${esc(p.name)}</h3>
-        <span class="status-badge status-${status}">${esc(t('status.' + status))} · ${fmt(pct)}%</span>
+        <span class="status-badge status-${status}">${esc(t('status.' + status))}${hasPct ? ` · ${fmt(pct)}%` : ''}</span>
       </div>
       <div class="project-item-meta">
         <span class="type-pill">${esc(pTypeLabel)}</span>
@@ -1922,21 +2752,31 @@ function renderPortfolioBoard() {
         ${services.map((s) => `<span class="service-pill" dir="ltr">${esc(s)}</span>`).join('')}
         ${(p.aiTools || []).map((x) => `<span class="tool-tag">${esc(x)}</span>`).join('')}
       </div>
-      <div class="progress-track" role="img" aria-label="${esc(t('card.readiness'))} ${pct}%"><div class="progress-fill" style="width:${pct}%"></div></div>
+      <div class="progress-track" role="img" aria-label="${esc(t('card.readiness'))} ${pct}%"><div class="progress-fill tone-${tone}" style="width:${pct}%"></div></div>
+      ${local?.path ? `<div class="project-path-row"><span class="project-path-text" title="${esc(local.path)}">${esc(shortenPath(local.path))}</span></div>` : ''}
+      ${dupInfo?.noteText ? `<div class="dup-inline-note">${esc(dupInfo.noteText)}</div>` : ''}
       ${platforms.length ? `<div class="hint" style="margin:0"><strong>${esc(t('card.platforms'))}:</strong> <span dir="ltr">${esc(platforms.join(', '))}</span></div>` : ''}
       ${conceptText ? `<p class="card-text">${esc(conceptText)}</p>` : ''}
-      ${p.realFeatures?.length ? `<div><div class="card-sub">${esc(t('card.realFeatures'))}</div><ul class="mini-list">${p.realFeatures.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
-      ${p.mockOrMissing?.length ? `<div><div class="card-sub">${esc(t('card.mockMissing'))}</div><ul class="mini-list">${p.mockOrMissing.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
-      ${p.blockers?.length ? `<div><div class="card-sub">${esc(t('card.blockers'))}</div><ul class="mini-list">${p.blockers.map((b) => `<li>${esc(b)}</li>`).join('')}</ul></div>` : ''}
-      ${p.nextSteps?.length ? `<div><div class="card-sub">${esc(t('card.next'))}</div><ul class="mini-list">${p.nextSteps.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
-      ${p.salvageableAssets?.length ? `<div><div class="card-sub">${esc(t('card.salvage'))}</div><div class="project-item-meta">${p.salvageableAssets.map((x) => `<span class="badge">${esc(x)}</span>`).join('')}</div></div>` : ''}
+      <div class="card-extra-details">
+        ${p.realFeatures?.length ? `<div><div class="card-sub">${esc(t('card.realFeatures'))}</div><ul class="mini-list">${p.realFeatures.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+        ${p.mockOrMissing?.length ? `<div><div class="card-sub">${esc(t('card.mockMissing'))}</div><ul class="mini-list">${p.mockOrMissing.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+        ${p.blockers?.length ? `<div><div class="card-sub">${esc(t('card.blockers'))}</div><ul class="mini-list">${p.blockers.map((b) => `<li>${esc(b)}</li>`).join('')}</ul></div>` : ''}
+        ${p.nextSteps?.length ? `<div><div class="card-sub">${esc(t('card.next'))}</div><ul class="mini-list">${p.nextSteps.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
+        ${p.salvageableAssets?.length ? `<div><div class="card-sub">${esc(t('card.salvage'))}</div><div class="project-item-meta">${p.salvageableAssets.map((x) => `<span class="badge">${esc(x)}</span>`).join('')}</div></div>` : ''}
+      </div>
       <div class="template-actions">
-        ${canXray ? `<button class="btn btn-secondary btn-sm btn-card-xray" type="button">${esc(t('card.xray'))}</button>` : ''}
+        ${savedXray ? `<button class="btn btn-sm btn-xray-result btn-card-xray-view" type="button">${esc(formatViewXrayLabel(savedXray))}</button>` : ''}
+        ${canXray ? `<button class="btn btn-secondary btn-sm btn-card-xray" type="button">${esc(savedXray ? t('card.rescanXray') : t('card.xray'))}</button>` : ''}
+        ${local?.path ? `<button class="btn btn-outline btn-sm btn-card-open-folder" type="button" aria-label="${esc(t('disc.openFolderAria', { name: p.name }))}"><span aria-hidden="true">📁</span> ${esc(t('disc.openFolder'))}</button>` : ''}
         ${local ? `<button class="btn btn-outline btn-sm btn-card-export" type="button">${esc(t('card.exportTemplate'))}</button>` : ''}
       </div>`;
+    card.querySelector('.btn-card-xray-view')?.addEventListener('click', () => openSavedXrayRecord(savedXray));
     card.querySelector('.btn-card-xray')?.addEventListener('click', () => {
       if (local) runSingleXray(local.path);
       else if (ghMatch) runSingleXray('', ghMatch.fullName);
+    });
+    card.querySelector('.btn-card-open-folder')?.addEventListener('click', () => {
+      if (local?.path) openProjectFolder(local.path);
     });
     card.querySelector('.btn-card-export')?.addEventListener('click', () => {
       if (!local) return;
@@ -1956,7 +2796,7 @@ function renderPortfolioBoard() {
 
 function renderCrossRepo() {
   const dupSection = $('dupGroupsSection');
-  const dupGroups = state.portfolioAnalysis?.duplicateGroups || [];
+  const dupGroups = (state.portfolioAnalysis?.duplicateGroups || []).filter(isValidProjectDuplicateGroup);
   if (dupGroups.length > 0) {
     dupSection.classList.remove('hidden');
     dupSection.innerHTML = `<h3 class="dup-section-title">${esc(t('dup.sectionTitle'))}</h3><div class="cards-grid" id="dupGroupsGrid"></div>`;
@@ -1972,7 +2812,7 @@ function renderCrossRepo() {
         <p class="card-text">${esc(grp.canonicalReason || '')}</p>
         <div class="btn-stack grp-copies"></div>`;
       const copiesWrap = card.querySelector('.grp-copies');
-      for (const copy of grp.copies || []) {
+      for (const copy of (grp.copies || []).filter((c) => isValidObj(c) && String(c.name || '').trim())) {
         const verifiedCopy = [...state.localProjects, ...state.possibleProjects].find(
           (lp) => lp.path === copy.path || lp.name === copy.name
         );
@@ -2008,7 +2848,9 @@ function renderCrossRepo() {
   }
 
   const box = $('crossRepoContainer');
-  const patterns = state.portfolioAnalysis?.crossRepoPatterns || [];
+  const patterns = (state.portfolioAnalysis?.crossRepoPatterns || []).filter(
+    (item) => isValidObj(item) && (String(item.title || '').trim() || String(item.recommendation || '').trim())
+  );
   if (patterns.length === 0 && dupGroups.length === 0) {
     box.innerHTML = emptyState({ text: t('empty.cross') });
     return;
@@ -2043,8 +2885,8 @@ function renderArchitectureMap() {
   renderMapLabel();
   const graph = state.mapGraph;
   const stage = $('svgStage');
-  const nodes = graph?.nodes || [];
-  const edges = graph?.edges || [];
+  const nodes = (graph?.nodes || []).filter((n) => isValidObj(n) && (String(n.id || '').trim() || String(n.label || '').trim()));
+  const edges = (graph?.edges || []).filter((e) => isValidObj(e) && String(e.from || '').trim() && String(e.to || '').trim());
   $('mapTextAlt').hidden = nodes.length === 0;
 
   if (nodes.length === 0) {
@@ -2246,13 +3088,24 @@ function renderFindings() {
     return;
   }
 
+  renderExportBar();
   hdr.classList.remove('hidden');
+  const healthBadgeText = a.healthScore == null ? '—' : t('xray.health', { n: fmt(a.healthScore) });
+  const verifiedXrayLocal = state.xrayProjectPath
+    ? [...state.localProjects, ...state.possibleProjects].find((lp) => sameLocalPath(lp.path, state.xrayProjectPath))
+    : null;
   hdr.innerHTML = `<div class="summary-box">
+    ${a.parseWarning ? `<div class="parse-warning-banner" role="alert">${esc(t('warn.parseFallback'))}</div>` : ''}
     <div class="result-card-head" style="margin-block-end:8px">
       <h3>${esc(state.xrayProjectName)} — ${esc(a.readinessVerdict || '')}</h3>
-      <span class="badge">${esc(t('xray.health', { n: fmt(a.healthScore ?? 0) }))}</span>
+      <span class="badge">${esc(healthBadgeText)}</span>
     </div>
+    ${verifiedXrayLocal?.path ? `<div class="project-path-row" style="margin-block-end:8px"><span class="project-path-text" title="${esc(verifiedXrayLocal.path)}">${esc(shortenPath(verifiedXrayLocal.path))}</span><button type="button" class="btn-open-folder btn-xray-open-folder" aria-label="${esc(t('disc.openFolderAria', { name: state.xrayProjectName }))}"><span aria-hidden="true">📁</span> ${esc(t('disc.openFolder'))}</button></div>` : ''}
     <div>${esc(a.summary || '')}</div></div>`;
+  hdr.querySelector('.btn-xray-open-folder')?.addEventListener('click', () => {
+    if (verifiedXrayLocal?.path) openProjectFolder(verifiedXrayLocal.path);
+  });
+  hdr.querySelector('.summary-box')?.appendChild(createInlineExportActions('xray'));
 
   bar.classList.remove('hidden');
   bar.innerHTML = '';
@@ -2270,7 +3123,9 @@ function renderFindings() {
     bar.appendChild(b);
   }
 
-  const findings = (a.findings || []).filter((f) => state.severityFilter === 'all' || f.severity === state.severityFilter);
+  const findings = (a.findings || [])
+    .filter(isValidFinding)
+    .filter((f) => state.severityFilter === 'all' || f.severity === state.severityFilter);
   list.innerHTML = '';
   if (findings.length === 0) {
     list.innerHTML = `<div class="empty-mini">${esc(t('xray.none'))}</div>`;
@@ -2291,13 +3146,31 @@ function renderFindings() {
       </div>
       <p class="card-text" style="margin-block:8px">${esc(f.impact || '')}</p>
       ${f.evidence ? `<div class="code-snippet">${esc(f.evidence)}</div>` : ''}
-      ${f.fix ? `<div class="card-sub" style="margin-block-start:10px">${esc(t('xray.fix'))}</div><div class="code-snippet">${esc(f.fix)}</div>` : ''}`;
+      ${f.fix ? `<div class="card-sub" style="margin-block-start:10px">${esc(t('xray.fix'))}</div><div class="code-snippet">${esc(f.fix)}</div>` : ''}
+      <div class="finding-actions">
+        <button type="button" class="btn btn-secondary btn-sm btn-gen-fix-patch">${esc(t('patch.genFixBtn'))}</button>
+      </div>`;
+    card.querySelector('.btn-gen-fix-patch')?.addEventListener('click', () => {
+      const targetName = f.project || state.xrayProjectName || '';
+      const matchedLocal =
+        (!f.project && state.xrayProjectPath
+          ? [...state.localProjects, ...state.possibleProjects].find((lp) => sameLocalPath(lp.path, state.xrayProjectPath))
+          : null) ||
+        [...state.localProjects, ...state.possibleProjects].find((lp) => lp.name === targetName);
+      generatePatchAction({
+        mode: 'fix',
+        finding: f,
+        targetProject: targetName,
+        targetPath: matchedLocal?.path || (!f.project ? state.xrayProjectPath : '') || ''
+      });
+    });
     list.appendChild(card);
   }
 
-  if (a.shipChecklist?.length) {
+  const cleanChecklist = (a.shipChecklist || []).filter((c) => typeof c === 'string' && c.trim());
+  if (cleanChecklist.length) {
     check.classList.remove('hidden');
-    check.innerHTML = `<div class="summary-box" style="margin-block-start:14px"><div class="card-sub">${esc(t('xray.checklist'))}</div><ul class="mini-list">${a.shipChecklist.map((c) => `<li>${esc(c)}</li>`).join('')}</ul></div>`;
+    check.innerHTML = `<div class="summary-box" style="margin-block-start:14px"><div class="card-sub">${esc(t('xray.checklist'))}</div><ul class="mini-list">${cleanChecklist.map((c) => `<li>${esc(c)}</li>`).join('')}</ul></div>`;
   } else {
     check.classList.add('hidden');
   }
@@ -2367,11 +3240,13 @@ function renderAll() {
   if (state.lastScanProgress) renderScanProgress(state.lastScanProgress);
   renderAiFilterChips();
   renderProjectChecklist();
+  renderTriageBanner();
   renderGithubList();
   renderGauge();
   renderWarnings();
   renderTelemetry();
   renderExportBar();
+  renderSnapGate();
   renderPortfolioBoard();
   renderCrossRepo();
   renderArchitectureMap();
@@ -2385,22 +3260,187 @@ function renderAll() {
 /* =========================================================================
    Export Reports (Markdown / JSON / Save to reports/ folder)
    ========================================================================= */
-function buildExportJsonPayload() {
+function buildExportJsonPayload({ scope = 'auto' } = {}) {
+  const eff = resolveExportScope(scope);
+  const cleanXray = state.xrayAnalysis
+    ? {
+        ...state.xrayAnalysis,
+        findings: Array.isArray(state.xrayAnalysis.findings)
+          ? state.xrayAnalysis.findings.filter(isValidFinding)
+          : []
+      }
+    : null;
+
+  if (eff === 'xray') {
+    return {
+      exportedAt: new Date().toISOString(),
+      scope: 'xray',
+      projectName: state.xrayProjectName,
+      projectPath: state.xrayProjectPath,
+      telemetry: state.lastTelemetry,
+      timings: state.lastTimings,
+      packStats: state.lastPackStats,
+      snapVerdict: findMatchingSnapResult(state.xrayProjectName, state.xrayProjectPath),
+      xrayAnalysis: cleanXray
+    };
+  }
+  if (eff === 'portfolio') {
+    return {
+      exportedAt: new Date().toISOString(),
+      scope: 'portfolio',
+      sourceMode: state.sourceMode,
+      activeLens: state.activeLens,
+      telemetry: state.lastTelemetry,
+      timings: state.lastTimings,
+      packStats: state.lastPackStats,
+      portfolioAnalysis: state.portfolioAnalysis,
+      snapGate: state.snapGate
+    };
+  }
   return {
     exportedAt: new Date().toISOString(),
+    scope: 'all',
     sourceMode: state.sourceMode,
     activeLens: state.activeLens,
     telemetry: state.lastTelemetry,
     timings: state.lastTimings,
     packStats: state.lastPackStats,
     portfolioAnalysis: state.portfolioAnalysis,
+    snapGate: state.snapGate,
     xrayProjectName: state.xrayProjectName,
-    xrayAnalysis: state.xrayAnalysis
+    xrayProjectPath: state.xrayProjectPath,
+    xrayAnalysis: cleanXray
   };
 }
 
-function buildExportMarkdown() {
-  const lines = [`# RepoAtlas Report (${new Date().toISOString().slice(0, 19).replace('T', ' ')})`, ''];
+function buildAgentHandoffMarkdown({ scope = 'auto' } = {}) {
+  const eff = resolveExportScope(scope);
+  const stampNow = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  const lines = [
+    eff === 'xray'
+      ? `# RepoAtlas — AI Agent Action Handoff: ${state.xrayProjectName || 'Repository'} (${stampNow})`
+      : `# RepoAtlas — AI Agent Action Handoff (${stampNow})`,
+    '',
+    '> **Read-Only Audit Export**: Generated without modifying any repository files. Hand this file to your coding agent to resolve blockers, bugs, and security findings by priority.',
+    ''
+  ];
+
+  if (eff === 'xray') {
+    const snapMatch = findMatchingSnapResult(state.xrayProjectName, state.xrayProjectPath);
+    if (snapMatch && snapMatch.ok) {
+      const d = snapMatch.decisions || {};
+      const act = d.recommended_action?.choice || 'fix_blockers';
+      const conf = d.recommended_action?.confidencePct ?? 0;
+      const risk = d.security_risk?.score ?? 0;
+      const mat = d.code_maturity?.score ?? 0;
+      lines.push('## 1. SubQ Snap 1.3 Launch Gate Verdict');
+      lines.push(
+        `- **${snapMatch.name}** (\`${snapMatch.path || snapMatch.fullName || ''}\`) -> Action: \`${act}\` (${conf}% conf) | ProdReady: ${d.production_ready?.value ? 'YES' : 'NO'} (${d.production_ready?.probabilityPct ?? 0}%) | SecurityRisk: ${risk}/2 | Maturity: ${mat}/2`
+      );
+      lines.push('');
+    }
+  } else {
+    const sg = state.snapGate;
+    if (sg && Array.isArray(sg.results) && sg.results.length > 0) {
+      lines.push('## 1. SubQ Snap 1.3 Launch Gate Triage');
+      for (const r of sg.results.filter((x) => x.ok)) {
+        const d = r.decisions || {};
+        const act = d.recommended_action?.choice || 'fix_blockers';
+        const conf = d.recommended_action?.confidencePct ?? 0;
+        const risk = d.security_risk?.score ?? 0;
+        const mat = d.code_maturity?.score ?? 0;
+        lines.push(`- **${r.name}** (\`${r.path || r.fullName || ''}\`) -> Action: \`${act}\` (${conf}% conf) | ProdReady: ${d.production_ready?.value ? 'YES' : 'NO'} (${d.production_ready?.probabilityPct ?? 0}%) | SecurityRisk: ${risk}/2 | Maturity: ${mat}/2`);
+      }
+      lines.push('');
+    }
+  }
+
+  const pa = eff === 'xray' ? null : state.portfolioAnalysis;
+  const paProjects = pa && Array.isArray(pa.projects) ? pa.projects.filter((p) => isValidObj(p) && String(p.name || '').trim()) : [];
+  if (paProjects.length > 0) {
+    const groups = [
+      { key: 'ready', title: 'Ready / Live in Production' },
+      { key: 'almost_ready', title: 'Almost Ready (Minor Polish Left)' },
+      { key: 'incomplete', title: 'In Progress / Prototype' },
+      { key: 'dead', title: 'Neglected / Dead (Salvage & Archive)' },
+      { key: 'archived', title: 'Archived' }
+    ];
+    lines.push('## 2. Portfolio Classification');
+    for (const g of groups) {
+      const matched = paProjects.filter((p) => normalizeProjectStatus(p) === g.key);
+      if (matched.length === 0) continue;
+      lines.push(`### ${g.title} (${matched.length})`);
+      for (const p of matched) {
+        const pctStr = p.readinessPct == null ? '—' : `${p.readinessPct}%`;
+        lines.push(`- **${p.name}** (${pctStr})`);
+        if (p.blockers?.length) lines.push(`  - Blockers: ${p.blockers.join(' | ')}`);
+        if (p.nextSteps?.length) lines.push(`  - Next Actions: ${p.nextSteps.join(' | ')}`);
+        if (p.salvageableAssets?.length) lines.push(`  - Salvageable Modules: ${p.salvageableAssets.join(' | ')}`);
+      }
+      lines.push('');
+    }
+  }
+
+  const xa = eff === 'portfolio' ? null : state.xrayAnalysis;
+  if (xa) {
+    lines.push(`## Deep X-Ray Summary — ${state.xrayProjectName || 'Repository'}`);
+    if (state.xrayProjectPath) lines.push(`- **Local Path**: \`${state.xrayProjectPath}\``);
+    if (xa.healthScore != null) lines.push(`- **Health Score**: ${xa.healthScore}/100${xa.readinessVerdict ? ` (${xa.readinessVerdict})` : ''}`);
+    if (xa.summary) lines.push('', xa.summary);
+    lines.push('');
+  }
+
+  const findings = [
+    ...(eff === 'portfolio' ? [] : Array.isArray(state.xrayAnalysis?.findings) ? state.xrayAnalysis.findings : []),
+    ...(eff === 'xray' ? [] : Array.isArray(pa?.findings) ? pa.findings : [])
+  ].filter(isValidFinding);
+  if (findings.length > 0) {
+    const order = { critical: 0, high: 1, medium: 2, info: 3 };
+    const sorted = [...findings].sort((a, b) => (order[a.severity] ?? 9) - (order[b.severity] ?? 9));
+    lines.push(`## Prioritized Engineering Issues & Fixes (${sorted.length})`);
+    for (const f of sorted) {
+      const proj = f.project ? `[${f.project}] ` : state.xrayProjectName && eff !== 'portfolio' ? `[${state.xrayProjectName}] ` : '';
+      lines.push(`- **[${String(f.severity || 'info').toUpperCase()}] ${proj}${f.title || ''}** — \`${f.file || ''}:${f.line ?? 1}\``);
+      if (f.evidence) lines.push(`  - Evidence: ${f.evidence}`);
+      if (f.impact) lines.push(`  - Impact: ${f.impact}`);
+      if (f.fix) lines.push(`  - Fix Instruction: ${f.fix}`);
+    }
+    lines.push('');
+  }
+
+  const cleanHandoffChecklist = Array.isArray(state.xrayAnalysis?.shipChecklist)
+    ? state.xrayAnalysis.shipChecklist.filter((c) => typeof c === 'string' && c.trim())
+    : [];
+  if (eff !== 'portfolio' && cleanHandoffChecklist.length > 0) {
+    lines.push('## Launch Checklist');
+    for (const c of cleanHandoffChecklist) lines.push(`- [ ] ${c}`);
+    lines.push('');
+  }
+
+  return lines.join('\n');
+}
+
+function exportAgentHandoffMarkdown({ scope = 'auto' } = {}) {
+  const eff = resolveExportScope(scope);
+  const stamp = new Date().toISOString().slice(0, 10);
+  const prefix =
+    eff === 'xray'
+      ? `repoatlas-${sanitizeExportSlug(state.xrayProjectName)}-agent-handoff`
+      : eff === 'portfolio'
+        ? 'repoatlas-portfolio-agent-handoff'
+        : 'repoatlas-agent-handoff';
+  downloadBlobFile(`${prefix}-${stamp}.md`, buildAgentHandoffMarkdown({ scope: eff }), 'text/markdown;charset=utf-8');
+}
+
+function buildExportMarkdown({ scope = 'auto' } = {}) {
+  const eff = resolveExportScope(scope);
+  const stampNow = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  const lines = [
+    eff === 'xray'
+      ? `# RepoAtlas Deep X-Ray — ${state.xrayProjectName || 'Repository'} (${stampNow})`
+      : `# RepoAtlas Report (${stampNow})`,
+    ''
+  ];
   const tm = state.lastTelemetry;
   const tim = state.lastTimings;
   if (tm) {
@@ -2414,16 +3454,17 @@ function buildExportMarkdown() {
     lines.push('');
   }
 
-  const pa = state.portfolioAnalysis;
+  const pa = eff === 'xray' ? null : state.portfolioAnalysis;
   if (pa) {
     lines.push('## Portfolio Analysis');
     if (pa.portfolioScore !== undefined) lines.push(`- **Portfolio Score**: ${pa.portfolioScore}/100`);
     if (pa.summary) lines.push('', pa.summary);
     lines.push('');
 
-    if (Array.isArray(pa.projects) && pa.projects.length > 0) {
-      lines.push(`### Projects (${pa.projects.length})`);
-      for (const p of pa.projects) {
+    const cleanPaProjects = Array.isArray(pa.projects) ? pa.projects.filter((p) => isValidObj(p) && String(p.name || '').trim()) : [];
+    if (cleanPaProjects.length > 0) {
+      lines.push(`### Projects (${cleanPaProjects.length})`);
+      for (const p of cleanPaProjects) {
         lines.push(`#### ${p.name} — ${p.status} (${p.readinessPct ?? 0}%)`);
         if (p.projectType) lines.push(`- **Type**: ${p.projectType} | **Priority**: ${p.priorityBucket || '-'}`);
         if (p.targetPlatforms?.length) lines.push(`- **Platforms**: ${p.targetPlatforms.join(', ')}`);
@@ -2439,9 +3480,12 @@ function buildExportMarkdown() {
       }
     }
 
-    if (Array.isArray(pa.crossRepoPatterns) && pa.crossRepoPatterns.length > 0) {
-      lines.push(`### Cross-Repo Insights (${pa.crossRepoPatterns.length})`);
-      for (const c of pa.crossRepoPatterns) {
+    const cleanPatterns = Array.isArray(pa.crossRepoPatterns)
+      ? pa.crossRepoPatterns.filter((c) => isValidObj(c) && (String(c.title || '').trim() || String(c.recommendation || '').trim() || String(c.detail || '').trim()))
+      : [];
+    if (cleanPatterns.length > 0) {
+      lines.push(`### Cross-Repo Insights (${cleanPatterns.length})`);
+      for (const c of cleanPatterns) {
         const projs = c.involvedProjects || c.projects || [];
         const refs = Array.isArray(c.fileRefs) && c.fileRefs.length ? ` [${c.fileRefs.join(', ')}]` : '';
         const detailText = c.detail || c.summary || '';
@@ -2450,23 +3494,28 @@ function buildExportMarkdown() {
       lines.push('');
     }
 
-    if (Array.isArray(pa.reusableSystems) && pa.reusableSystems.length > 0) {
-      lines.push(`### Reusable Systems (${pa.reusableSystems.length})`);
-      for (const r of pa.reusableSystems) {
+    const cleanSys = Array.isArray(pa.reusableSystems)
+      ? pa.reusableSystems.filter((r) => isValidObj(r) && String(r.name || '').trim())
+      : [];
+    if (cleanSys.length > 0) {
+      lines.push(`### Reusable Systems (${cleanSys.length})`);
+      for (const r of cleanSys) {
         lines.push(`- **${r.name}** [${r.category || 'module'}] from \`${r.sourceProject || ''}\`: ${r.summary || ''}`);
       }
       lines.push('');
     }
   }
 
-  const xa = state.xrayAnalysis;
+  const xa = eff === 'portfolio' ? null : state.xrayAnalysis;
   if (xa) {
     lines.push(`## Deep Audit — ${state.xrayProjectName || 'Analysis'}`);
+    if (state.xrayProjectPath) lines.push(`- **Local Path**: \`${state.xrayProjectPath}\``);
     if (xa.healthScore !== undefined) lines.push(`- **Health Score**: ${xa.healthScore}/100 (${xa.readinessVerdict || ''})`);
     if (xa.summary) lines.push('', xa.summary, '');
-    if (Array.isArray(xa.findings) && xa.findings.length > 0) {
-      lines.push(`### Findings (${xa.findings.length})`);
-      for (const f of xa.findings) {
+    const cleanFindings = Array.isArray(xa.findings) ? xa.findings.filter(isValidFinding) : [];
+    if (cleanFindings.length > 0) {
+      lines.push(`### Findings (${cleanFindings.length})`);
+      for (const f of cleanFindings) {
         const projPrefix = f.project ? `[${f.project}] ` : '';
         lines.push(`- **[${String(f.severity || 'info').toUpperCase()}] ${projPrefix}${f.title}** (\`${f.file || ''}:${f.line ?? 1}\`, ${f.category || ''})`);
         if (f.impact) lines.push(`  - Impact: ${f.impact}`);
@@ -2474,9 +3523,12 @@ function buildExportMarkdown() {
       }
       lines.push('');
     }
-    if (Array.isArray(xa.shipChecklist) && xa.shipChecklist.length > 0) {
+    const cleanMdChecklist = Array.isArray(xa.shipChecklist)
+      ? xa.shipChecklist.filter((item) => typeof item === 'string' && item.trim())
+      : [];
+    if (cleanMdChecklist.length > 0) {
       lines.push('### Ship Checklist');
-      for (const item of xa.shipChecklist) lines.push(`- [ ] ${item}`);
+      for (const item of cleanMdChecklist) lines.push(`- [ ] ${item}`);
       lines.push('');
     }
   }
@@ -2495,29 +3547,55 @@ function downloadBlobFile(filename, content, mimeType) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function exportReportMarkdown() {
+function exportReportMarkdown({ scope = 'auto' } = {}) {
+  const eff = resolveExportScope(scope);
   const stamp = new Date().toISOString().slice(0, 10);
-  downloadBlobFile(`repoatlas-report-${stamp}.md`, buildExportMarkdown(), 'text/markdown;charset=utf-8');
+  const prefix =
+    eff === 'xray'
+      ? `repoatlas-${sanitizeExportSlug(state.xrayProjectName)}-xray`
+      : eff === 'portfolio'
+        ? 'repoatlas-portfolio'
+        : 'repoatlas-report';
+  downloadBlobFile(`${prefix}-${stamp}.md`, buildExportMarkdown({ scope: eff }), 'text/markdown;charset=utf-8');
 }
 
-function exportReportJson() {
+function exportReportJson({ scope = 'auto' } = {}) {
+  const eff = resolveExportScope(scope);
   const stamp = new Date().toISOString().slice(0, 10);
-  downloadBlobFile(`repoatlas-report-${stamp}.json`, JSON.stringify(buildExportJsonPayload(), null, 2), 'application/json;charset=utf-8');
+  const prefix =
+    eff === 'xray'
+      ? `repoatlas-${sanitizeExportSlug(state.xrayProjectName)}-xray`
+      : eff === 'portfolio'
+        ? 'repoatlas-portfolio'
+        : 'repoatlas-report';
+  downloadBlobFile(`${prefix}-${stamp}.json`, JSON.stringify(buildExportJsonPayload({ scope: eff }), null, 2), 'application/json;charset=utf-8');
 }
 
-async function saveReportToDisk() {
+async function saveReportToDisk({ scope = 'auto' } = {}) {
   showError('');
+  const eff = resolveExportScope(scope);
+  const title =
+    eff === 'xray'
+      ? `repoatlas-${sanitizeExportSlug(state.xrayProjectName)}-xray`
+      : eff === 'portfolio'
+        ? 'repoatlas-portfolio'
+        : 'repoatlas-report';
   const fb = $('exportFeedback');
   try {
     const res = await apiPost('/api/reports/save', {
-      title: 'repoatlas-report',
-      markdown: buildExportMarkdown(),
-      jsonData: buildExportJsonPayload(),
+      title,
+      markdown: buildExportMarkdown({ scope: eff }),
+      jsonData: buildExportJsonPayload({ scope: eff }),
       openFolder: true
     });
+    const savedMsg = t('export.saved', { path: res.dir || 'reports/' });
     if (fb) {
-      fb.textContent = t('export.saved', { path: res.dir || 'reports/' });
+      fb.textContent = savedMsg;
       fb.classList.remove('hidden');
+    }
+    for (const inlineFb of document.querySelectorAll('.inline-export-feedback')) {
+      inlineFb.textContent = savedMsg;
+      inlineFb.classList.remove('hidden');
     }
     checkLatestSavedReport();
   } catch (err) {
@@ -2529,7 +3607,7 @@ async function checkLatestSavedReport() {
   try {
     const res = await (await fetch('/api/reports/latest')).json();
     const btn = $('btnLoadLatestReport');
-    if (btn) btn.classList.toggle('hidden', !(res?.hasPortfolio || res?.hasXray));
+    if (btn) btn.classList.toggle('hidden', !(res?.hasPortfolio || res?.hasXray || res?.hasSnapGate));
   } catch {
     /* ignore */
   }
@@ -2539,7 +3617,11 @@ async function loadLatestSavedReport() {
   showError('');
   try {
     const res = await (await fetch('/api/reports/latest')).json();
-    if (!res?.hasPortfolio && !res?.hasXray) return;
+    if (!res?.hasPortfolio && !res?.hasXray && !res?.hasSnapGate) return;
+    const portSavedMs = res.portfolio?.savedAt ? Date.parse(res.portfolio.savedAt) || 0 : 0;
+    const xraySavedMs = res.xray?.savedAt ? Date.parse(res.xray.savedAt) || 0 : 0;
+    const preferXray = Boolean(res.xray && (!res.portfolio || xraySavedMs >= portSavedMs));
+
     if (res.portfolio) {
       const p = res.portfolio;
       state.activeLens = p.lens || 'catalog';
@@ -2551,11 +3633,19 @@ async function loadLatestSavedReport() {
       state.mapGraph = p.analysis?.graph || null;
       state.mapLabel = { key: 'map.portfolio', vars: {} };
     }
+    if (res.snapGate && Array.isArray(res.snapGate.results) && res.snapGate.results.length > 0) {
+      state.snapGate = res.snapGate;
+    }
+    if (res.xrayHistory && isValidObj(res.xrayHistory)) {
+      for (const rec of Object.values(res.xrayHistory)) rememberXrayResult(rec);
+    }
     if (res.xray) {
+      rememberXrayResult(res.xray);
       const x = res.xray;
       state.xrayAnalysis = x.analysis || null;
       state.xrayProjectName = x.project?.name || 'Repository';
-      if (!res.portfolio) {
+      state.xrayProjectPath = x.project?.path || '';
+      if (preferXray) {
         state.sessionId = res.sessionActive ? (x.sessionId || state.sessionId) : null;
         state.lastTelemetry = x.telemetry || null;
         state.lastTimings = x.timings || null;
@@ -2571,9 +3661,13 @@ async function loadLatestSavedReport() {
       applyDiscoveryCache(res.discovery);
     }
     state.selectedNodeId = null;
+    if (state.selectedLocalPaths.size > 0 || state.selectedGithubRepos.size > 0) {
+      state.lastPackStats = computeInstantPackStats();
+    }
     persistTabResults();
+
     renderAll();
-    mainTabs.selectByPane(res.portfolio ? 'tab-board' : 'tab-findings');
+    mainTabs.selectByPane(preferXray ? 'tab-findings' : 'tab-board');
     focusResults();
   } catch (err) {
     showError(err.message);
@@ -2607,18 +3701,152 @@ async function discoverLocal(roots = []) {
     state.possibleProjects = [];
     state.duplicateGroups = data.duplicateGroups || [];
     state.lastScanInfo = null;
+    state.triageResult = null;
+    state.triageTelemetry = null;
     state.restoredFromCache = false;
     renderScanProgress(null);
+    renderTriageBanner();
     state.selectedLocalPaths = new Set(state.localProjects.map((p) => p.path));
     state.aiFilter = 'ALL';
     renderScanSummary();
     renderAiFilterChips();
     renderProjectChecklist();
+    state.scannedAt = new Date().toISOString();
+    clearActiveAnalysisView();
+    persistDiscoveryState();
+    await updatePackPreview();
+    setLoading(false);
+    const isDemo = Array.isArray(roots) && roots.some((r) => /demo-workspace/i.test(String(r || '')));
+    if (!isDemo && state.health?.hasSubqKey && isAutoTriageEnabled() && state.localProjects.length >= 2) {
+      await runAiTriage({ autoApply: true });
+    }
+  } catch (err) {
+    if (err.name !== 'AbortError') showError(err.message);
+  } finally {
+    setLoading(false);
+  }
+}
+
+function renderTriageBanner() {
+  const banner = $('triageBanner');
+  if (!banner) return;
+  const tr = state.triageResult;
+  if (!tr || state.sourceMode === 'github' || state.localProjects.length === 0) {
+    banner.classList.add('hidden');
+    banner.innerHTML = '';
+    return;
+  }
+  const tel = state.triageTelemetry;
+  const fitText = tr.fitsSingle4mWindow ? t('triage.fits4m') : '';
+  const statsLine = t('triage.stats', {
+    rec: fmt(tr.recommendedCount ?? tr.recommendedPaths?.length ?? 0),
+    tokens: fmt(tr.recommendedTokens ?? 0),
+    fit: fitText,
+    exc: fmt(tr.excludedItems?.length || 0),
+    cost: Number(tel?.costUsd || 0).toFixed(5)
+  });
+
+  banner.classList.remove('hidden');
+  banner.innerHTML = `
+    <div class="triage-head">
+      <strong>${esc(t('triage.title'))}</strong>
+      <div class="triage-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btnApplyTriage">${esc(t('triage.applyBtn'))}</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btnDismissTriage">${esc(t('triage.dismissBtn'))}</button>
+      </div>
+    </div>
+    <div class="triage-meta">${esc(statsLine)}</div>
+    ${tr.summary ? `<div class="hint" style="margin:0">${esc(tr.summary)}</div>` : ''}
+    ${
+      tr.excludedItems?.length
+        ? `<details class="triage-details"><summary>${esc(t('triage.detailsExcluded', { n: fmt(tr.excludedItems.length) }))}</summary><ul class="triage-list">${tr.excludedItems
+            .map((it) => {
+              const rKey = `triage.reason.${String(it.reason || 'noise')}`;
+              const rLabel = t(rKey) !== rKey ? t(rKey) : String(it.reason || 'noise');
+              return `<li><strong>${esc(it.name)}</strong> (${esc(rLabel)}): ${esc(it.detail || '')}</li>`;
+            })
+            .join('')}</ul></details>`
+        : ''
+    }
+    ${
+      tr.productGroups?.length
+        ? `<details class="triage-details"><summary>${esc(t('triage.detailsGroups', { n: fmt(tr.productGroups.length) }))}</summary><ul class="triage-list">${tr.productGroups
+            .map((g) => `<li><strong>${esc(g.name)}</strong>: ${esc((g.names || []).join(', '))}${g.reason ? ` — ${esc(g.reason)}` : ''}</li>`)
+            .join('')}</ul></details>`
+        : ''
+    }`;
+
+  banner.querySelector('#btnApplyTriage')?.addEventListener('click', async () => {
+    const valid = new Set(state.localProjects.map((p) => p.path));
+    const chosen = new Set();
+    const pathsToPick = Array.isArray(tr.keptPaths) && tr.keptPaths.length ? tr.keptPaths : (tr.recommendedPaths || []);
+    for (const pPath of pathsToPick) {
+      const exact = state.localProjects.find((p) => sameLocalPath(p.path, pPath))?.path;
+      if (exact && valid.has(exact)) chosen.add(exact);
+    }
+    if (chosen.size > 0) {
+      state.selectedLocalPaths = chosen;
+      state.batchPlan = null;
+      renderProjectChecklist();
+      renderPortfolioBoard();
+      persistDiscoveryState();
+      await updatePackPreview();
+    }
+  });
+  banner.querySelector('#btnDismissTriage')?.addEventListener('click', () => {
+    state.triageResult = null;
+    state.triageTelemetry = null;
+    renderTriageBanner();
+    renderProjectChecklist();
+    persistDiscoveryState();
+  });
+}
+
+async function runAiTriage({ autoApply = false } = {}) {
+  showError('');
+  if (!ensureSubqKeyOrPrompt()) return;
+  if (state.localProjects.length === 0) {
+    showError(t('err.selectOne'));
+    return;
+  }
+  const ac = new AbortController();
+  try {
+    setLoading(true, t('triage.running'), ac, { progressPct: 25 });
+    const data = await apiPost(
+      '/api/discover/triage',
+      {
+        projects: state.localProjects,
+        budgetTokens: BATCH_BUDGET_TOKENS,
+        language: currentLocale()
+      },
+      { signal: ac.signal }
+    );
+    state.triageResult = data.triage || null;
+    state.triageTelemetry = data.telemetry || null;
+    if (autoApply && state.triageResult) {
+      const valid = new Set(state.localProjects.map((p) => p.path));
+      const chosen = new Set();
+      const pathsToPick =
+        Array.isArray(state.triageResult.keptPaths) && state.triageResult.keptPaths.length
+          ? state.triageResult.keptPaths
+          : (state.triageResult.recommendedPaths || []);
+      for (const pPath of pathsToPick) {
+        const exact = state.localProjects.find((p) => sameLocalPath(p.path, pPath))?.path;
+        if (exact && valid.has(exact)) chosen.add(exact);
+      }
+      if (chosen.size > 0) {
+        state.selectedLocalPaths = chosen;
+        state.batchPlan = null;
+      }
+    }
+    renderAiFilterChips();
+    renderProjectChecklist();
+    renderTriageBanner();
     renderPortfolioBoard();
     persistDiscoveryState();
     await updatePackPreview();
   } catch (err) {
-    if (err.name !== 'AbortError') showError(err.message);
+    showError(err.name === 'AbortError' ? t('err.cancelled') : err.message);
   } finally {
     setLoading(false);
   }
@@ -2731,15 +3959,22 @@ async function runFullPcScan() {
       };
       state.selectedLocalPaths = new Set(state.localProjects.map((p) => p.path));
       state.aiFilter = 'ALL';
+      state.triageResult = null;
+      state.triageTelemetry = null;
       state.restoredFromCache = false;
       renderScanSummary();
       renderAiFilterChips();
       renderProjectChecklist();
-      renderPortfolioBoard();
+      renderTriageBanner();
+      state.scannedAt = new Date().toISOString();
+      clearActiveAnalysisView();
       state.activeScanId = null;
       setLoading(false);
       persistDiscoveryState();
       await updatePackPreview();
+      if (state.health?.hasSubqKey && isAutoTriageEnabled() && state.localProjects.length >= 2) {
+        await runAiTriage({ autoApply: true });
+      }
     }
   } catch (err) {
     showError(err.name === 'AbortError' ? t('err.cancelled') : err.message);
@@ -2788,6 +4023,7 @@ async function fetchGithubInventory({
     );
     state.githubRepos = data.githubRepos || [];
     state.githubSummary = data.summary || null;
+    state.scannedAt = new Date().toISOString();
     state.duplicateGroups = [];
     const fetchedNames = new Set(state.githubRepos.map((r) => r.fullName));
     state.selectedGithubRepos = new Set(
@@ -2973,7 +4209,8 @@ function applyLensAnalysisResult(lens, data) {
     state.portfolioAnalysis = {
       ...(state.portfolioAnalysis || {}),
       ...analysis,
-      projects: state.portfolioAnalysis?.projects || []
+      projects: state.portfolioAnalysis?.projects || [],
+      portfolioScore: state.portfolioAnalysis?.portfolioScore ?? analysis.portfolioScore
     };
     mainTabs.selectByPane('tab-templates');
   } else {
@@ -2987,6 +4224,7 @@ function applyLensAnalysisResult(lens, data) {
   renderWarnings();
   renderTelemetry();
   renderExportBar();
+  renderSnapGate();
   renderPortfolioBoard();
   renderCrossRepo();
   renderArchitectureMap();
@@ -3007,7 +4245,7 @@ function mergeBatchResults(batchOutputs, lens) {
       if (node?.id && !nodeMap.has(node.id)) nodeMap.set(node.id, node);
     }
     for (const edge of out.graph?.edges || []) {
-      const ek = `${edge?.from || ''}|${edge?.to || ''}|${edge?.type || ''}`;
+      const ek = `${edge?.from || ''}|${edge?.to || ''}|${edge?.kind || edge?.type || ''}`;
       if (edge?.from && edge?.to && !edgeMap.has(ek)) edgeMap.set(ek, edge);
     }
   }
@@ -3098,6 +4336,48 @@ function ensureSubqKeyOrPrompt() {
   return false;
 }
 
+async function runSnapLaunchGate() {
+  showError('');
+  if (!ensureSubqKeyOrPrompt()) return;
+  const isGithub = state.sourceMode === 'github';
+  const projectPaths = isGithub ? [] : Array.from(state.selectedLocalPaths);
+  const githubRepos = isGithub ? Array.from(state.selectedGithubRepos) : [];
+  if (projectPaths.length === 0 && githubRepos.length === 0) {
+    showError(t('err.selectOne'));
+    return;
+  }
+
+  const ac = new AbortController();
+  try {
+    setLoading(true, t('snap.running'), ac, { progressPct: 35 });
+    const data = await apiPost(
+      '/api/snap-gate',
+      { projectPaths, githubRepos },
+      { signal: ac.signal }
+    );
+    state.snapGateCollapsed = false;
+    try {
+      localStorage.setItem(SNAP_COLLAPSED_KEY, '0');
+    } catch {
+      /* ignore storage error */
+    }
+    state.snapGate = {
+      model: data.model || 'subq-snap-1.3',
+      results: Array.isArray(data.results) ? data.results : [],
+      summary: data.summary || {}
+    };
+    renderSnapGate();
+    renderExportBar();
+    persistTabResults();
+    mainTabs.selectByPane('tab-board');
+    focusResults();
+  } catch (err) {
+    showError(err.name === 'AbortError' ? t('err.cancelled') : err.message);
+  } finally {
+    setLoading(false);
+  }
+}
+
 async function runPortfolioBrain({
   overrideProjectPaths = null,
   overrideGithubRepos = null,
@@ -3115,8 +4395,9 @@ async function runPortfolioBrain({
     return;
   }
 
-  // Zero-friction auto-split: if selection exceeds safe batch budget and has >1 project, split and run sequentially
-  const estTokens = state.lastPackStats?.estimatedTokens || 0;
+  // Zero-friction auto-split: compute live token total from currently selected projects
+  const livePack = computeInstantPackStats();
+  const estTokens = livePack?.estimatedTokens || state.lastPackStats?.estimatedTokens || 0;
   const hasExplicitOverride = isGithub ? Boolean(overrideGithubRepos) : Boolean(overrideProjectPaths);
   const activeCount = isGithub ? githubRepos.length : projectPaths.length;
   if (!hasExplicitOverride && estTokens > BATCH_BUDGET_TOKENS && activeCount > 1) {
@@ -3146,6 +4427,7 @@ async function runPortfolioBrain({
         onStage: (evt) => applyStreamStageToUi(evt, ac)
       }
     );
+    state.multiBatchCount = 0;
     state.chatHistory = [];
     applyLensAnalysisResult(data.lens || lens, data);
   } catch (err) {
@@ -3157,6 +4439,7 @@ async function runPortfolioBrain({
 
 async function runAllBatchesSequentially({ overrideLens = null } = {}) {
   showError('');
+  if (!ensureSubqKeyOrPrompt()) return;
   if (!state.batchPlan?.batches?.length) autoSplitSelection();
   const batches = state.batchPlan?.batches || [];
   if (batches.length === 0) return;
@@ -3170,9 +4453,11 @@ async function runAllBatchesSequentially({ overrideLens = null } = {}) {
   const packStatsList = [];
   let lastData = null;
 
+  let currentBatch = 1;
   try {
     for (let i = 0; i < batches.length; i += 1) {
-      const batchLabel = t('batch.running', { current: fmt(i + 1), total: fmt(batches.length) });
+      currentBatch = i + 1;
+      const batchLabel = t('batch.running', { current: fmt(currentBatch), total: fmt(batches.length) });
       setLoading(true, batchLabel, ac, { keepTimer: i > 0, progressPct: 10 });
       const data = await apiPostStream(
         '/api/analyze/portfolio',
@@ -3195,23 +4480,40 @@ async function runAllBatchesSequentially({ overrideLens = null } = {}) {
       lastData = data;
     }
   } catch (err) {
-    if (err.name !== 'AbortError') showError(err.message);
-    else showError(t('err.cancelled'));
+    if (err.name === 'AbortError') {
+      showError(t('err.cancelled'));
+    } else {
+      const localized = localizeErrorMessage(err.message);
+      showError(batches.length > 1 ? `[${currentBatch}/${batches.length}] ${localized}` : localized);
+    }
   } finally {
     setLoading(false);
   }
 
   if (outputs.length > 0 && lastData) {
     const merged = mergeBatchResults(outputs, lens);
+    const mergedTelemetry = mergeBatchTelemetry(telemetries);
+    const mergedTimings = mergeBatchTimings(timingsList);
+    const mergedPackStats = mergeBatchPackStats(packStatsList);
+    state.multiBatchCount = batches.length;
     state.chatHistory = [];
     applyLensAnalysisResult(lens, {
       sessionId: lastData.sessionId,
       lens,
       analysis: merged,
-      telemetry: mergeBatchTelemetry(telemetries),
-      timings: mergeBatchTimings(timingsList),
-      packStats: mergeBatchPackStats(packStatsList)
+      telemetry: mergedTelemetry,
+      timings: mergedTimings,
+      packStats: mergedPackStats
     });
+    apiPost('/api/reports/save-merged-portfolio', {
+      sessionId: lastData.sessionId,
+      lens,
+      multiBatch: true,
+      analysis: merged,
+      telemetry: mergedTelemetry,
+      timings: mergedTimings,
+      packStats: mergedPackStats
+    }).catch(() => {});
   }
 }
 
@@ -3270,9 +4572,11 @@ async function runSingleXray(explicitPath = '', explicitGithub = '', { includeSu
       }
     );
     state.sessionId = data.sessionId;
+    state.multiBatchCount = 0;
     state.xrayAnalysis = data.analysis;
     state.lastWarningAnalysis = data.analysis;
     state.xrayProjectName = data.project?.name || githubRepo || 'Repository';
+    state.xrayProjectPath = data.project?.path || projectPath || '';
     state.lastTelemetry = data.telemetry;
     state.lastTimings = data.timings || null;
     state.lastPackStats = data.packStats;
@@ -3281,10 +4585,21 @@ async function runSingleXray(explicitPath = '', explicitGithub = '', { includeSu
     state.mapLabel = { key: 'map.repo', vars: { name: state.xrayProjectName } };
     state.selectedNodeId = null;
     state.severityFilter = 'all';
+    rememberXrayResult({
+      sessionId: data.sessionId || null,
+      project: data.project || { name: state.xrayProjectName, path: state.xrayProjectPath },
+      packStats: data.packStats || null,
+      analysis: data.analysis,
+      telemetry: data.telemetry || null,
+      timings: data.timings || null,
+      savedAt: data.savedAt || new Date().toISOString()
+    });
     renderGauge();
     renderWarnings();
     renderTelemetry();
     renderExportBar();
+    renderSnapGate();
+    renderPortfolioBoard();
     renderFindings();
     renderArchitectureMap();
     renderChatEmpty();
@@ -3362,6 +4677,216 @@ let breakdownState = null;
 function closeBreakdownModal() {
   $('breakdownModal').hidden = true;
   lastFocus?.focus?.();
+}
+
+/* ---------- Patch Preview & Read-Only Dry-Run Modal ---------- */
+let patchState = null;
+
+function renderDiffViewer(patchText) {
+  const viewer = $('patchDiffView');
+  if (!viewer) return;
+  viewer.innerHTML = '';
+  const lines = String(patchText || '').replace(/\r\n/g, '\n').split('\n');
+  for (const line of lines) {
+    const div = document.createElement('div');
+    div.className = 'diff-line';
+    if (line.startsWith('diff --git ') || line.startsWith('--- ') || line.startsWith('+++ ') || line.startsWith('index ')) {
+      div.classList.add('diff-meta');
+    } else if (line.startsWith('@@')) {
+      div.classList.add('diff-hunk');
+    } else if (line.startsWith('+')) {
+      div.classList.add('diff-add');
+    } else if (line.startsWith('-')) {
+      div.classList.add('diff-del');
+    }
+    div.textContent = line || ' ';
+    viewer.appendChild(div);
+  }
+}
+
+function closePatchModal() {
+  $('patchModal').hidden = true;
+  lastFocus?.focus?.();
+}
+
+function openPatchModal(data) {
+  lastFocus = document.activeElement;
+  patchState = {
+    mode: data.mode || 'fix',
+    title: data.title || 'Patch',
+    summary: data.summary || '',
+    targetProject: data.targetProject || '',
+    targetLocalPath: data.targetLocalPath || '',
+    filename: data.filename || 'repoatlas.patch',
+    filesAffected: Array.isArray(data.filesAffected) ? data.filesAffected : [],
+    notes: Array.isArray(data.notes) ? data.notes : [],
+    patch: data.patch || '',
+    patchValid: Boolean(data.patchValid),
+    patchErrors: Array.isArray(data.patchErrors) ? data.patchErrors : [],
+    applyCommand: data.applyCommand || `git apply ${data.filename || 'repoatlas.patch'}`,
+    canDryRun: Boolean(data.canDryRun && data.targetLocalPath && data.patch),
+    telemetry: data.telemetry || null
+  };
+
+  $('patchModalTitle').textContent =
+    patchState.mode === 'transplant'
+      ? t('patch.modalTitleTransplant', { name: data.sourceProject || 'module', target: patchState.targetProject || 'repo' })
+      : t('patch.modalTitleFix', { title: patchState.title });
+
+  const tel = $('patchTelemetryBar');
+  if (patchState.telemetry) {
+    const tm = patchState.telemetry;
+    tel.classList.remove('hidden');
+    tel.textContent = t('patch.telemetry', {
+      model: tm.model || 'subq-savant-1.4',
+      cached: fmt(tm.cachedTokens ?? 0),
+      prompt: fmt(tm.promptTokens ?? 0),
+      output: fmt(tm.completionTokens ?? 0),
+      cost: tm.costUsd ?? 0,
+      x: fmt(tm.savingsMultiplier ?? 0)
+    });
+  } else {
+    tel.classList.add('hidden');
+  }
+
+  $('patchSummaryText').textContent = patchState.summary || '';
+  const filesRow = $('patchFilesRow');
+  filesRow.innerHTML = '';
+  for (const fp of patchState.filesAffected) {
+    const sp = document.createElement('span');
+    sp.className = 'badge badge-mono';
+    sp.setAttribute('dir', 'ltr');
+    sp.textContent = fp;
+    filesRow.appendChild(sp);
+  }
+
+  renderDiffViewer(patchState.patch);
+
+  const notesList = $('patchNotesList');
+  if (patchState.notes.length > 0) {
+    notesList.classList.remove('hidden');
+    notesList.innerHTML = patchState.notes.map((n) => `<li>${esc(n)}</li>`).join('');
+  } else {
+    notesList.classList.add('hidden');
+    notesList.innerHTML = '';
+  }
+
+  const drBox = $('patchDryRunStatus');
+  drBox.className = 'modal-feedback';
+  if (!patchState.patchValid && patchState.patchErrors.length > 0) {
+    drBox.classList.add('dryrun-fail');
+    drBox.textContent = t('patch.invalidDiff', { err: patchState.patchErrors.join('; ') });
+  } else {
+    drBox.classList.add('hidden');
+    drBox.textContent = '';
+  }
+
+  $('btnDryRunPatch').classList.toggle('hidden', !patchState.canDryRun);
+  $('btnDryRunPatch').disabled = !patchState.canDryRun;
+  $('btnDownloadPatch').disabled = !patchState.patch;
+  $('btnCopyGitApply').disabled = !patchState.patch;
+
+  $('patchModal').hidden = false;
+  $('btnDownloadPatch').focus();
+}
+
+function downloadCurrentPatch() {
+  if (!patchState?.patch) return;
+  const blob = new Blob([patchState.patch], { type: 'text/x-diff;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = patchState.filename || 'repoatlas.patch';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function copyCurrentGitApply() {
+  if (!patchState?.applyCommand) return;
+  const btn = $('btnCopyGitApply');
+  try {
+    await navigator.clipboard.writeText(patchState.applyCommand);
+    const prev = btn.textContent;
+    btn.textContent = t('patch.copiedApply');
+    setTimeout(() => {
+      btn.textContent = prev;
+    }, 1800);
+  } catch {
+    showError(patchState.applyCommand);
+  }
+}
+
+async function runPatchDryRunCheck() {
+  if (!patchState?.patch || !patchState.targetLocalPath) return;
+  const btn = $('btnDryRunPatch');
+  const box = $('patchDryRunStatus');
+  btn.disabled = true;
+  box.className = 'modal-feedback';
+  box.textContent = t('patch.dryRunRunning');
+  try {
+    const res = await apiPost('/api/patch/check', {
+      targetPath: patchState.targetLocalPath,
+      patch: patchState.patch,
+      filename: patchState.filename
+    });
+    if (res.clean) {
+      patchState.applyCommand = res.applyCommand || patchState.applyCommand;
+      box.className = 'modal-feedback dryrun-pass';
+      box.textContent = res.usedRecount
+        ? t('patch.dryRunPassRecount', { n: fmt(res.filesChecked?.length || 1) })
+        : t('patch.dryRunPass', { n: fmt(res.filesChecked?.length || 1) });
+    } else {
+      box.className = 'modal-feedback dryrun-fail';
+      box.textContent = t('patch.dryRunFail', { err: res.stderr || 'Unknown conflict' });
+    }
+  } catch (err) {
+    box.className = 'modal-feedback dryrun-fail';
+    box.textContent = t('patch.dryRunFail', { err: err.message });
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function generatePatchAction({
+  mode = 'fix',
+  finding = null,
+  system = null,
+  sourceProject = '',
+  targetProject = '',
+  targetPath = ''
+} = {}) {
+  showError('');
+  if (!ensureSubqKeyOrPrompt()) return;
+  if (!state.sessionId) {
+    showError(t('err.runFirst'));
+    return;
+  }
+  const ac = new AbortController();
+  try {
+    setLoading(true, t('patch.generating'), ac);
+    const data = await apiPost(
+      '/api/generate-patch',
+      {
+        sessionId: state.sessionId,
+        mode,
+        finding,
+        system,
+        sourceProject,
+        targetProject,
+        targetPath,
+        language: currentLocale(),
+        reasoningEffort: $('effortSelect').value
+      },
+      { signal: ac.signal }
+    );
+    openPatchModal({ ...data, sourceProject: sourceProject || system?.sourceProject || '' });
+  } catch (err) {
+    showError(err.name === 'AbortError' ? t('err.cancelled') : localizeErrorMessage(err.message));
+  } finally {
+    setLoading(false);
+  }
 }
 
 function updateBreakdownRunLabel() {
@@ -3463,12 +4988,15 @@ function closeSettings() {
 function trapFocus(e) {
   const activeModal = !$('breakdownModal').hidden
     ? $('breakdownModal')
+    : !$('patchModal').hidden
+    ? $('patchModal')
     : !$('settingsModal').hidden
     ? $('settingsModal')
     : null;
   if (!activeModal) return;
   if (e.key === 'Escape') {
     if (activeModal === $('breakdownModal')) closeBreakdownModal();
+    else if (activeModal === $('patchModal')) closePatchModal();
     else closeSettings();
     return;
   }
@@ -3587,6 +5115,7 @@ function wireEvents() {
     } catch {
       /* ignore */
     }
+    renderExportBar();
   });
   window.addEventListener('beforeunload', (e) => {
     if (!isWorkInProgress()) return;
@@ -3634,7 +5163,7 @@ function wireEvents() {
   $('btnBrowseFolder').addEventListener('click', browseNativeFolder);
   $('btnAuditDuplicates').addEventListener('click', async () => {
     const dupPaths = state.localProjects
-      .filter((p) => p.duplicateInfo || p.similarGithubRepo)
+      .filter((p) => Boolean(p.duplicateInfo))
       .map((p) => p.path);
     if (dupPaths.length === 0) return;
     state.selectedLocalPaths = new Set(dupPaths);
@@ -3670,16 +5199,35 @@ function wireEvents() {
   });
   $('btnSelectNone').addEventListener('click', async () => {
     state.batchPlan = null;
-    state.selectedLocalPaths.clear();
-    state.selectedGithubRepos.clear();
-    renderProjectChecklist();
-    renderGithubList();
+    if (state.sourceMode === 'github') {
+      state.selectedGithubRepos.clear();
+      renderGithubList();
+    } else {
+      state.selectedLocalPaths.clear();
+      renderProjectChecklist();
+    }
     renderSelectedCount();
     renderPortfolioBoard();
     persistDiscoveryState();
     await updatePackPreview();
   });
   $('btnClearRescan')?.addEventListener('click', clearDiscoveryAndRescan);
+  $('localSearchInput')?.addEventListener('input', (e) => {
+    state.localSearch = e.target.value || '';
+    renderProjectChecklist();
+  });
+  $('btnAiTriage')?.addEventListener('click', () => runAiTriage());
+  const chkAuto = $('chkAutoTriage');
+  if (chkAuto) {
+    chkAuto.checked = isAutoTriageEnabled();
+    chkAuto.addEventListener('change', () => {
+      try {
+        localStorage.setItem(AUTO_TRIAGE_KEY, chkAuto.checked ? '1' : '0');
+      } catch {
+        /* ignore storage error */
+      }
+    });
+  }
 
   $('btnCancelRequest').addEventListener('click', () => {
     state.activeAbort?.abort();
@@ -3688,18 +5236,20 @@ function wireEvents() {
   $('btnSelectNewestOnly').addEventListener('click', selectNewestCopiesOnly);
   $('btnBatchNewestOnly').addEventListener('click', selectNewestCopiesOnly);
   $('btnAutoSplit').addEventListener('click', autoSplitSelection);
-  $('btnRunAllBatches').addEventListener('click', runAllBatchesSequentially);
+  $('btnRunAllBatches').addEventListener('click', () => runAllBatchesSequentially());
 
   $('btnRunPortfolio').addEventListener('click', () => runPortfolioBrain());
+  $('btnRunSnapGate')?.addEventListener('click', runSnapLaunchGate);
   $('btnRunSingleXray').addEventListener('click', () => runSingleXray());
   $('btnTabRunXray')?.addEventListener('click', () => {
     const val = $('xrayProjectSelect')?.value || '';
     if (!val) return;
     runSingleXray(state.sourceMode === 'github' ? '' : val, state.sourceMode === 'github' ? val : '');
   });
-  $('btnExportMd')?.addEventListener('click', exportReportMarkdown);
-  $('btnExportJson')?.addEventListener('click', exportReportJson);
-  $('btnSaveReportDisk')?.addEventListener('click', saveReportToDisk);
+  $('btnExportAgentHandoff')?.addEventListener('click', () => exportAgentHandoffMarkdown({ scope: 'auto' }));
+  $('btnExportMd')?.addEventListener('click', () => exportReportMarkdown({ scope: 'auto' }));
+  $('btnExportJson')?.addEventListener('click', () => exportReportJson({ scope: 'auto' }));
+  $('btnSaveReportDisk')?.addEventListener('click', () => saveReportToDisk({ scope: 'auto' }));
   $('chatForm').addEventListener('submit', submitChat);
 
   const zoom = (delta) => {
@@ -3716,6 +5266,12 @@ function wireEvents() {
   $('btnCloseBreakdown').addEventListener('click', closeBreakdownModal);
   $('btnCancelBreakdown').addEventListener('click', closeBreakdownModal);
   $('breakdownModal').addEventListener('mousedown', (e) => e.target === $('breakdownModal') && closeBreakdownModal());
+  $('btnClosePatch')?.addEventListener('click', closePatchModal);
+  $('btnCancelPatch')?.addEventListener('click', closePatchModal);
+  $('patchModal')?.addEventListener('mousedown', (e) => e.target === $('patchModal') && closePatchModal());
+  $('btnDownloadPatch')?.addEventListener('click', downloadCurrentPatch);
+  $('btnCopyGitApply')?.addEventListener('click', copyCurrentGitApply);
+  $('btnDryRunPatch')?.addEventListener('click', runPatchDryRunCheck);
   $('btnRunBreakdownSlice').addEventListener('click', () => {
     if (!breakdownState || breakdownState.selected.size === 0) return;
     const targetPath = breakdownState.path;
@@ -3750,10 +5306,18 @@ function wireEvents() {
 
 (async function init() {
   applyTheme(themeMode());
+  try {
+    state.snapGateCollapsed = localStorage.getItem(SNAP_COLLAPSED_KEY) === '1';
+    const savedView = localStorage.getItem(BOARD_VIEW_KEY);
+    state.boardViewMode = savedView === 'detailed' ? 'detailed' : 'compact';
+  } catch {
+    /* ignore storage error */
+  }
   wireEvents();
   onLocaleChange((code) => {
     $('langSelect').value = code;
     renderAll();
+    renderTriageBanner();
   });
   await setLocale(initialLocale());
   await refreshHealth().catch(() => {});
@@ -3814,8 +5378,14 @@ function wireEvents() {
     state.activeLens = savedResults.activeLens || 'catalog';
     state.sessionId = savedResults.sessionId || null;
     state.portfolioAnalysis = savedResults.portfolioAnalysis || null;
+    state.snapGate = savedResults.snapGate || null;
     state.xrayAnalysis = savedResults.xrayAnalysis || null;
     state.xrayProjectName = savedResults.xrayProjectName || '';
+    state.xrayProjectPath = savedResults.xrayProjectPath || '';
+    if (savedResults.xrayHistory && isValidObj(savedResults.xrayHistory)) {
+      for (const rec of Object.values(savedResults.xrayHistory)) rememberXrayResult(rec);
+    }
+    state.multiBatchCount = Number(savedResults.multiBatchCount) || 0;
     state.lastTelemetry = savedResults.lastTelemetry || null;
     state.lastTimings = savedResults.lastTimings || null;
     state.lastPackStats = savedResults.lastPackStats || null;
@@ -3827,9 +5397,34 @@ function wireEvents() {
   // Reconcile against server latest reports (hydrates if localStorage was cleared or tab reopened)
   try {
     const latest = await (await fetch('/api/reports/latest')).json();
+    if (!latest?.sessionActive) {
+      state.sessionId = null;
+    }
     const btn = $('btnLoadLatestReport');
-    if (btn) btn.classList.toggle('hidden', !(latest?.hasPortfolio || latest?.hasXray));
-    if (latest?.hasPortfolio && !state.portfolioAnalysis) {
+    if (btn) btn.classList.toggle('hidden', !(latest?.hasPortfolio || latest?.hasXray || latest?.hasSnapGate));
+    const discScanMs = discoveryCache?.scannedAt ? Date.parse(discoveryCache.scannedAt) || 0 : 0;
+    const localResultsSavedMs = savedResults?.savedAt ? Date.parse(savedResults.savedAt) || 0 : 0;
+    const portSavedMs = latest?.portfolio?.savedAt ? Date.parse(latest.portfolio.savedAt) || 0 : 0;
+    const xraySavedMs = latest?.xray?.savedAt ? Date.parse(latest.xray.savedAt) || 0 : 0;
+    const snapSavedMs = latest?.snapGate?.savedAt ? Date.parse(latest.snapGate.savedAt) || 0 : 0;
+    const portfolioIsFreshForScan = !discScanMs || !portSavedMs || portSavedMs >= discScanMs;
+    const snapIsFreshForScan = !discScanMs || !snapSavedMs || snapSavedMs >= discScanMs;
+    const xrayMatchesCurrentWorkspace = Boolean(
+      latest?.xray?.project?.path &&
+        state.localProjects.some((p) => sameLocalPath(p.path, latest.xray.project.path))
+    );
+    const xrayIsFreshForScan =
+      !discScanMs || !xraySavedMs || xraySavedMs >= discScanMs || xrayMatchesCurrentWorkspace;
+    const serverPortfolioOverridesLocal =
+      !state.portfolioAnalysis ||
+      Boolean(state.portfolioAnalysis?.parseWarning) ||
+      (portSavedMs > localResultsSavedMs);
+    const serverXrayOverridesLocal =
+      !state.xrayAnalysis ||
+      Boolean(state.xrayAnalysis?.parseWarning) ||
+      (xraySavedMs > localResultsSavedMs);
+
+    if (latest?.hasPortfolio && serverPortfolioOverridesLocal && portfolioIsFreshForScan) {
       const p = latest.portfolio;
       state.activeLens = p.lens || state.activeLens;
       state.sessionId = latest.sessionActive ? (p.sessionId || state.sessionId) : state.sessionId;
@@ -3840,11 +5435,18 @@ function wireEvents() {
       state.mapGraph = p.analysis?.graph || state.mapGraph;
       state.mapLabel = { key: 'map.portfolio', vars: {} };
     }
-    if (latest?.hasXray && !state.xrayAnalysis) {
+    if (latest?.xrayHistory && isValidObj(latest.xrayHistory)) {
+      for (const rec of Object.values(latest.xrayHistory)) rememberXrayResult(rec);
+    }
+    if (latest?.hasXray && latest.xray) {
+      rememberXrayResult(latest.xray);
+    }
+    if (latest?.hasXray && serverXrayOverridesLocal && xrayIsFreshForScan) {
       const x = latest.xray;
       state.xrayAnalysis = x.analysis || null;
       state.xrayProjectName = x.project?.name || state.xrayProjectName || 'Repository';
-      if (!latest.portfolio && !state.portfolioAnalysis) {
+      state.xrayProjectPath = x.project?.path || state.xrayProjectPath || '';
+      if (!state.portfolioAnalysis || xraySavedMs >= portSavedMs) {
         state.sessionId = latest.sessionActive ? (x.sessionId || state.sessionId) : state.sessionId;
         state.lastTelemetry = x.telemetry || state.lastTelemetry;
         state.lastTimings = x.timings || state.lastTimings;
@@ -3853,17 +5455,25 @@ function wireEvents() {
         state.mapLabel = { key: 'map.repo', vars: { name: state.xrayProjectName } };
       }
     }
+    if (latest?.hasSnapGate && (!state.snapGate || snapSavedMs > localResultsSavedMs) && snapIsFreshForScan) {
+      state.snapGate = latest.snapGate;
+    }
     if (latest?.hasChat && Array.isArray(latest.chat?.messages) && state.chatHistory.length === 0) {
       state.chatHistory = latest.chat.messages;
     }
-    if (state.portfolioAnalysis || state.xrayAnalysis || state.chatHistory.length > 0) {
+    if (state.portfolioAnalysis || state.xrayAnalysis || state.snapGate || Object.keys(state.xrayHistory || {}).length > 0 || state.chatHistory.length > 0) {
       persistTabResults();
     }
   } catch {
     /* ignore */
   }
 
+  if (hasDiscovery && (state.selectedLocalPaths.size > 0 || state.selectedGithubRepos.size > 0)) {
+    state.lastPackStats = computeInstantPackStats();
+  }
+
   renderAll();
+  renderTriageBanner();
   $('langSelect').value = currentLocale();
   if (savedTab) {
     const tabExists = mainTabs.tabs().some((el) => el.dataset.pane === savedTab);

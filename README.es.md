@@ -63,7 +63,7 @@ Las herramientas RAG tradicionales fragmentan el código y pierden la visión gl
 Cero dependencias externas (`0 dependencias npm`). Solo requiere **[Node.js ≥ 20](https://nodejs.org/)**.
 
 ### Opción 1 — Lanzador de escritorio en 1 clic (Recomendado para principiantes)
-Descarga el paquete listo para usar (**[`RepoAtlas-v1.0.0.zip`](https://github.com/bmubook/repo-atlas/releases/latest/download/RepoAtlas-v1.0.0.zip)** · [Lanzamientos](https://github.com/bmubook/repo-atlas/releases/latest)), descomprímelo y haz doble clic en el archivo de tu sistema operativo:
+Descarga el paquete listo para usar (**[`RepoAtlas-v1.1.0.zip`](https://github.com/bmubook/repo-atlas/releases/latest/download/RepoAtlas-v1.1.0.zip)** · [Lanzamientos](https://github.com/bmubook/repo-atlas/releases/latest)), descomprímelo y haz doble clic en el archivo de tu sistema operativo:
 - **Windows:** [`Start-RepoAtlas.bat`](./Start-RepoAtlas.bat)
 - **macOS:** [`Start-RepoAtlas.command`](./Start-RepoAtlas.command)
 - **Linux:** [`./start-repoatlas.sh`](./start-repoatlas.sh)
@@ -102,6 +102,8 @@ http://localhost:4173
 
 - **Descubrimiento multiplataforma (`src/discovery.js`):** Compatible con Windows, macOS y Linux (`~/Developer`, `~/Projects`, `/Volumes`, omitiendo `~/Library` y cachés del sistema), más desglose de carpetas para monorepos enormes.
 - **4 lentes sobre Prompt Cache + Chat por < $0.01 (`src/savant.js`):** Inteligencia del portafolio, Plantillas y duplicados, Auditoría de seguridad/bugs (con selector de proyecto integrado) y Preparación de lanzamiento.
+- **v1.1.0 — SubQ Snap 1.3 System One Instant Launch Gate (`src/snap.js`, `POST /v1/systemone`, `$0.04 / 1M` entrada, `$0` salida, `~136 ms`):** Evaluación instantánea mediante preguntas estructuradas `noul`, `choice` y `score` con porcentajes de confianza.
+- **v1.1.0 — Motor de parches Git unificados en caché y validación `git apply --check` (`POST /api/generate-patch`, `POST /api/patch/check`):** Reutiliza la caché caliente de Savant 1.4 (`< 1¢`) para generar parches `.patch` descargables y trasplantes de módulos entre repositorios, verificados en modo solo lectura con `git apply --check` sin modificar tus archivos locales, además de exportaciones **AI Agent Handoff (`.md`)** por alcance.
 - **Informes persistentes y Exportación:** Guardado automático en `reports/` (**Cargar último informe guardado**), descargas `.md` / `.json` y exportador de módulos limpios (`SONNET_HANDOFF_PROMPT.md`).
 - **Privacidad y Seguridad:** Servidor ligado únicamente a `127.0.0.1`, protección DNS-rebinding y CSRF, cabeceras `X-Frame-Options: DENY`, ocultación local automática de `.env*`, `.dev.vars*`, `secrets/`, tokens y claves privadas antes de salir de tu equipo, y accesibilidad **WCAG 2.2 AAA** en 4 idiomas (`EN`, `AR`, `FR`, `ES`).
 

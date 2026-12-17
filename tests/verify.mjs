@@ -4,10 +4,30 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { ROOT_DIR } from '../src/env.js';
-import { discoverLocalProjects, detectProjectDuplicates, inspectProjectBreakdown } from '../src/discovery.js';
+import {
+  discoverLocalProjects,
+  detectProjectDuplicates,
+  inspectProjectBreakdown,
+  inspectLocalProject,
+  normalizeBaseName,
+  pruneNestedChildProjects,
+  hasIgnoredPathSegment,
+  isSignatureCodeFile,
+  isGitLinkedWorktree,
+  isSystemOrHomeContainer,
+  scanAllDrives
+} from '../src/discovery.js';
 import { reconcileWithLocal, parseGithubRepoInput, estimateGithubRepoTokens } from '../src/github.js';
-import { packProjects, redactSecrets, planContextBatches, estimateBpeTokens } from '../src/packer.js';
-import { buildSavantPayload, SAVANT_MODEL, extractJson } from '../src/savant.js';
+import { packProjects, redactSecrets, planContextBatches, estimateBpeTokens, filePriority } from '../src/packer.js';
+import { buildSavantPayload, SAVANT_MODEL, extractJson, extractPatchDiff, validateUnifiedPatch, sanitizeAnalysisArrays } from '../src/savant.js';
+import {
+  SNAP_MODEL,
+  SNAP_API_URL,
+  LAUNCH_GATE_QUESTIONS,
+  buildSnapPayload,
+  computeSnapTelemetry,
+  parseSnapAnswers
+} from '../src/snap.js';
 import { exportReusableTemplate, buildHandoffPrompt } from '../src/templates.js';
 import { createServer } from '../server.js';
 
@@ -580,6 +600,8 @@ async function runTests() {
       await fs.mkdir(path.join(noisyProj, '.agents', 'tools', 'atopile-venv'), { recursive: true });
       await fs.mkdir(path.join(noisyProj, '.claude', 'worktrees', 'wt1'), { recursive: true });
       await fs.mkdir(path.join(noisyProj, 'custom-venv', 'lib'), { recursive: true });
+      await fs.mkdir(path.join(noisyProj, 'tmp'), { recursive: true });
+      await fs.mkdir(path.join(noisyProj, '.react-router'), { recursive: true });
       await fs.writeFile(path.join(noisyProj, 'package.json'), '{"name":"hybrid"}', 'utf8');
       await fs.writeFile(path.join(noisyProj, 'src', 'core.js'), 'export const core = 1;\n', 'utf8');
       await fs.writeFile(path.join(noisyProj, 'archive_old', 'legacy.js'), 'export const old = 2;\n', 'utf8');
@@ -587,6 +609,8 @@ async function runTests() {
       await fs.writeFile(path.join(noisyProj, '.agents', 'tools', 'atopile-venv', 'big.py'), 'y'.repeat(120_000), 'utf8');
       await fs.writeFile(path.join(noisyProj, '.claude', 'worktrees', 'wt1', 'wt.js'), 'z'.repeat(120_000), 'utf8');
       await fs.writeFile(path.join(noisyProj, 'custom-venv', 'lib', 'dep.py'), 'w'.repeat(120_000), 'utf8');
+      await fs.writeFile(path.join(noisyProj, 'tmp', 'junk.js'), 't'.repeat(120_000), 'utf8');
+      await fs.writeFile(path.join(noisyProj, '.react-router', 'types.ts'), 'r'.repeat(120_000), 'utf8');
 
       const [noisyFound] = await discoverLocalProjects([tempBase]).then((list) => list.filter((p) => p.name === 'huge-hybrid-proj'));
       assert.ok(noisyFound, 'Must discover huge-hybrid-proj');
@@ -600,7 +624,7 @@ async function runTests() {
       assert.equal(bdRes.status, 200);
       const bd = await bdRes.json();
       assert.ok(bd.folders.some((f) => f.name === 'src') && bd.folders.some((f) => f.name === 'archive_old'));
-      assert.ok(!bd.folders.some((f) => f.name === '.agents' || f.name === '.claude' || f.name === 'custom-venv'));
+      assert.ok(!bd.folders.some((f) => f.name === '.agents' || f.name === '.claude' || f.name === 'custom-venv' || f.name === 'tmp' || f.name === '.react-router'));
 
       const sliced = await packProjects([noisyFound], { mode: 'single', includeSubdirs: ['src'] });
       assert.ok(sliced.context.includes('src/core.js') && !sliced.context.includes('archive_old/legacy.js') && !sliced.context.includes('app.bundle.min.js'));
@@ -623,7 +647,13 @@ async function runTests() {
           selectedLocalPaths: ['C:\\demo\\proj-a'],
           aiFilter: 'Claude Code',
           statusFilter: 'incomplete',
-          customRoot: 'C:\\demo'
+          customRoot: 'C:\\demo',
+          triageResult: {
+            totalReviewed: 2,
+            keptCount: 1,
+            excludedItems: [{ idx: 1, name: 'proj-b', path: 'C:\\demo\\proj-b', reason: 'scratch', detail: 'tiny' }]
+          },
+          triageTelemetry: { model: 'subq-savant-1.4', costUsd: 0.0012 }
         })
       });
       assert.equal(cachePostRes.status, 200);
@@ -638,6 +668,8 @@ async function runTests() {
       assert.deepEqual(cacheGetData.cache.selectedLocalPaths, ['C:\\demo\\proj-a']);
       assert.equal(cacheGetData.cache.aiFilter, 'Claude Code');
       assert.equal(cacheGetData.cache.statusFilter, 'incomplete');
+      assert.equal(cacheGetData.cache.triageResult?.keptCount, 1);
+      assert.equal(cacheGetData.cache.triageTelemetry?.costUsd, 0.0012);
 
       await fs.mkdir(repOut, { recursive: true });
       await fs.writeFile(
@@ -697,12 +729,592 @@ async function runTests() {
       assert.ok(indexHtmlSrc.includes('id="btnClearRescan"'), 'public/index.html must include btnClearRescan');
 
       console.log('✓ Test 10 passed: Discovery, analysis & chat persistence cache + beforeunload guard');
+
+      // 11. v1.1 Cross-Repo & Fix Patch validation, read-only git apply --check dry-run, security & UI
+      const rawFencedDiff = [
+        'Here is your diff:',
+        '```diff',
+        'diff --git a/src/hello.js b/src/hello.js',
+        '--- a/src/hello.js',
+        '+++ b/src/hello.js',
+        '@@ -1,2 +1,2 @@',
+        ' const a = 1;',
+        '-const b = 2;',
+        '+const b = 3;',
+        '```'
+      ].join('\n');
+      const extractedDiff = extractPatchDiff(rawFencedDiff);
+      assert.ok(extractedDiff.startsWith('diff --git a/src/hello.js b/src/hello.js'));
+      assert.equal(validateUnifiedPatch(extractedDiff).valid, true);
+
+      const truncatedJsonPatch = '{"title":"Fix","patch":"diff --git a/src/hello.js b/src/hello.js\\n--- a/src/hello.js\\n+++ b/src/hello.js\\n@@ -1,2 +1,2 @@\\n const a = 1;\\n-const b = 2;\\n+const b = 3;\\n';
+      const extractedTruncated = extractPatchDiff(truncatedJsonPatch);
+      assert.ok(extractedTruncated.includes('\n--- a/src/hello.js\n'));
+      assert.equal(validateUnifiedPatch(extractedTruncated).valid, true, 'Must extract valid diff from truncated JSON patch field');
+
+      const secRedacted = redactSecrets(extractedDiff.replace('const b = 3;', 'const b = "sk-proj-1234567890abcdefghij123456";'));
+      assert.ok(secRedacted.count >= 1, 'redactSecrets must report redacted count');
+      assert.equal(typeof secRedacted.cleaned, 'string');
+      assert.ok(!secRedacted.cleaned.includes('sk-proj-'));
+      assert.equal(validateUnifiedPatch(extractPatchDiff(secRedacted.cleaned)).valid, true);
+
+      const glitchedBraceJson = extractJson('{"a":1,"findings":[{"title":"t"}]},"shipChecklist":["ok"]}');
+      assert.ok(glitchedBraceJson && glitchedBraceJson.findings?.[0]?.title === 't' && glitchedBraceJson.shipChecklist?.[0] === 'ok');
+      const glitchedTernaryJson = extractJson('{"findings":[{"severity":"low"=="info"?"info":"info","title":"t"}],"shipChecklist":["ok"]}');
+      assert.ok(glitchedTernaryJson && glitchedTernaryJson.findings?.[0]?.severity === 'info');
+
+      for (const badPath of ['../escape.js', '.env', '.git/config', 'C:/Windows/win.ini', '/etc/passwd']) {
+        const badDiff = `diff --git a/${badPath} b/${badPath}\n--- a/${badPath}\n+++ b/${badPath}\n@@ -1,1 +1,1 @@\n-old\n+new\n`;
+        assert.equal(validateUnifiedPatch(badDiff).valid, false, `Must reject unsafe patch path: ${badPath}`);
+      }
+
+      const patchRepoDir = path.join(tempBase, 'patch-target');
+      await fs.mkdir(path.join(patchRepoDir, 'src'), { recursive: true });
+      const origContent = 'const a = 1;\nconst b = 2;\n';
+      await fs.writeFile(path.join(patchRepoDir, 'src', 'hello.js'), origContent, 'utf8');
+
+      const blankLineFile = path.join(patchRepoDir, 'src', 'with-blank.js');
+      await fs.writeFile(blankLineFile, 'const top = 1;\n\nconst bottom = 2;\n', 'utf8');
+      const unnormalizedBlankDiff = [
+        'diff --git a/src/with-blank.js b/src/with-blank.js',
+        '--- a/src/with-blank.js',
+        '+++ b/src/with-blank.js',
+        '@@ -1,99 +1,99 @@',
+        ' const top = 1;',
+        '',
+        '-const bottom = 2;',
+        '+const bottom = 99;'
+      ].join('\n');
+      const normalizedBlankDiff = extractPatchDiff(unnormalizedBlankDiff);
+      assert.ok(normalizedBlankDiff.includes('@@ -1,3 +1,3 @@'), 'Must recalculate hunk line counts');
+      assert.ok(normalizedBlankDiff.includes(' const top = 1;\n \n-const bottom = 2;'), 'Must preserve blank context line leading space');
+      const dryBlankRes = await fetch(`${baseUrl}/api/patch/check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetPath: patchRepoDir, patch: normalizedBlankDiff, filename: 'blank.patch' })
+      });
+      assert.equal(dryBlankRes.status, 200);
+      assert.equal((await dryBlankRes.json()).clean, true, 'Normalized blank-line patch must apply cleanly via git apply --check');
+
+      const unprefixedContextDiff = [
+        'diff --git a/src/with-blank.js b/src/with-blank.js',
+        '--- a/src/with-blank.js',
+        '+++ b/src/with-blank.js',
+        '@@ -1,9 +1,9 @@',
+        'const top = 1;',
+        '',
+        '-const bottom = 2;',
+        '+const bottom = 100;'
+      ].join('\n');
+      const normalizedUnprefixed = extractPatchDiff(unprefixedContextDiff);
+      assert.ok(normalizedUnprefixed.includes('@@ -1,3 +1,3 @@'), 'Must recalculate hunk counts for unprefixed context lines');
+      assert.ok(normalizedUnprefixed.includes('\n const top = 1;\n '), 'Must prefix bare context lines with leading space');
+      const dryUnprefixedRes = await fetch(`${baseUrl}/api/patch/check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetPath: patchRepoDir, patch: normalizedUnprefixed, filename: 'unprefixed.patch' })
+      });
+      assert.equal(dryUnprefixedRes.status, 200);
+      assert.equal((await dryUnprefixedRes.json()).clean, true, 'Normalized unprefixed-context patch must apply cleanly');
+
+      const dryRunOk = await fetch(`${baseUrl}/api/patch/check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetPath: patchRepoDir, patch: extractedDiff, filename: 'hello.patch' })
+      });
+      assert.equal(dryRunOk.status, 200);
+      const dryOkData = await dryRunOk.json();
+      assert.equal(dryOkData.clean, true);
+      assert.equal(dryOkData.readOnly, true);
+      assert.equal(await fs.readFile(path.join(patchRepoDir, 'src', 'hello.js'), 'utf8'), origContent, 'Dry-run must NEVER modify disk files');
+
+      const badLineDiff = 'diff --git a/src/hello.js b/src/hello.js\n--- a/src/hello.js\n+++ b/src/hello.js\n@@ -1,2 +1,2 @@\n const a = 1;\n-const b = 999;\n+const b = 3;\n';
+      const dryRunFail = await fetch(`${baseUrl}/api/patch/check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetPath: patchRepoDir, patch: badLineDiff, filename: 'hello-bad.patch' })
+      });
+      assert.equal(dryRunFail.status, 200);
+      assert.equal((await dryRunFail.json()).clean, false);
+
+      const envDiff = 'diff --git a/.env b/.env\n--- a/.env\n+++ b/.env\n@@ -1,1 +1,1 @@\n-A=1\n+A=2\n';
+      const dryRunUnsafe = await fetch(`${baseUrl}/api/patch/check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetPath: patchRepoDir, patch: envDiff, filename: 'bad.patch' })
+      });
+      assert.equal(dryRunUnsafe.status, 400);
+
+      const missingSessPatch = await fetch(`${baseUrl}/api/generate-patch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: 'missing-session', mode: 'fix' })
+      });
+      assert.equal(missingSessPatch.status, 404);
+
+      const csrfPatch = await fetch(`${baseUrl}/api/generate-patch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: 'http://evil.example' },
+        body: JSON.stringify({ sessionId: 'missing-session', mode: 'fix' })
+      });
+      assert.equal(csrfPatch.status, 403);
+
+      for (const token of ['patchModal', 'btnDownloadPatch', 'btnCopyGitApply', 'btnDryRunPatch']) {
+        assert.ok(indexHtmlSrc.includes(token), `public/index.html must include ${token}`);
+      }
+      for (const token of ['generatePatchAction', 'patch.genFixBtn', 'patch.genTransplantBtn', 'renderDiffViewer', 'runPatchDryRunCheck']) {
+        assert.ok(appJsSrc.includes(token), `public/app.js must include ${token}`);
+      }
+      assert.equal(server.requestTimeout, 0, 'HTTP server must disable default 5-min requestTimeout for long Savant streams');
+      assert.ok(appJsSrc.includes('const BATCH_BUDGET_TOKENS = 3_500_000;'), 'app.js must preserve full 3.5M (4M-window) batch budget');
+      assert.ok(appJsSrc.includes('const livePack = computeInstantPackStats();'), 'runPortfolioBrain must compute live token budget before auto-splitting');
+      assert.ok(appJsSrc.includes("board.nonCatalogTitle"), 'renderPortfolioBoard must handle non-catalog lens cleanly');
+      const savantSrc = await fs.readFile(path.join(ROOT_DIR, 'src', 'savant.js'), 'utf8');
+      assert.ok(savantSrc.includes("from 'node:https'") && savantSrc.includes('setKeepAlive'), 'savant.js must use native node:https with TCP keep-alive for long streams');
+      for (const loc of ['en.js', 'ar.js', 'fr.js', 'es.js']) {
+        const locSrc = await fs.readFile(path.join(ROOT_DIR, 'public', 'i18n', 'locales', loc), 'utf8');
+        assert.ok(
+          locSrc.includes("'patch.genFixBtn'") &&
+            locSrc.includes("'patch.genTransplantBtn'") &&
+            locSrc.includes("'patch.dryRunBtn'") &&
+            locSrc.includes("'board.nonCatalogTitle'") &&
+            locSrc.includes("'triage.btn'") &&
+            locSrc.includes("'triage.autoToggle'") &&
+            locSrc.includes("'triage.excludedSection'") &&
+            locSrc.includes("'triage.reason.sdk_or_tool'") &&
+            locSrc.includes("'src.advancedOptions'") &&
+            locSrc.includes("'disc.countWithExcluded'") &&
+            locSrc.includes("'disc.searchPlaceholder'"),
+          `Locale ${loc} missing v1.1/board/triage keys`
+        );
+      }
+
+      for (const token of ['chkAutoTriage', 'aiExcludedDetails', 'aiExcludedChecklist', 'advancedScanDetails']) {
+        assert.ok(indexHtmlSrc.includes(token), `public/index.html must include ${token}`);
+      }
+      for (const token of ['AUTO_TRIAGE_KEY', 'getAiExcludedInfoMap', 'renderAiExcludedChecklist', 'activeLocalProjects', 'clearActiveAnalysisView', 'portfolioIsFreshForScan']) {
+        assert.ok(appJsSrc.includes(token), `public/app.js must include ${token}`);
+      }
+      for (const token of ['sdk_or_tool', 'githubSlug', 'topEntries', 'responseFormat', 'CHUNK_SIZE', 'keptPaths']) {
+        assert.ok(savantSrc.includes(token), `src/savant.js must pass/handle ${token}`);
+      }
+      assert.deepEqual(
+        buildSavantPayload({ messages: [], responseFormat: { type: 'json_object' } }).response_format,
+        { type: 'json_object' },
+        'buildSavantPayload must forward responseFormat as response_format when provided'
+      );
+
+      console.log('✓ Test 11 passed: Patch validation, read-only git apply --check dry-run, security & v1.1 UI');
+
+      // 12. Real-world local discovery/packing integrity + Smart AI Triage endpoint + TDZ guard
+      const safeCodeSample = [
+        'const svc = "task-management-service";',
+        'const fn = before_delete_notification_handler(feature_flag_evaluation_context, store_configuration_manager);',
+        'const cdn = "https://unpkg.com:443/@tanstack/react-query";',
+        'const api = "http://localhost:3000/api/@me/profile";'
+      ].join('\n');
+      const safeRed = redactSecrets(safeCodeSample);
+      assert.equal(safeRed.count, 0, 'redactSecrets must NEVER mangle ordinary identifiers or @scoped URLs');
+      assert.equal(safeRed.cleaned, safeCodeSample);
+
+      const trueSecSample = [
+        'const a = "sk-' + 'liveTokenAbcdef12345678";',
+        'const b = "re_' + '1234567890abcdef1234";',
+        'const c = "https://alice:topsecret@example.com/repo.git";',
+        'const d = "-----BEGIN PGP PRIVATE KEY BLOCK-----\\nABC\\n-----END PGP PRIVATE KEY BLOCK-----";'
+      ].join('\n');
+      const trueRed = redactSecrets(trueSecSample);
+      assert.equal(trueRed.count, 4, 'redactSecrets must catch prefixed secrets, HTTPS creds, and PGP blocks');
+      assert.ok(trueRed.cleaned.includes('https://[REDACTED_SECRET]@example.com/repo.git'));
+
+      assert.ok(filePriority('src/index.js') < filePriority('data/big.json'), 'src/ must outrank data/');
+      assert.ok(filePriority('app/page.tsx') < filePriority('backups/old.js'), 'app/ must outrank backups/');
+
+      assert.equal(normalizeBaseName('scaffold'), 'scaffold');
+      assert.equal(normalizeBaseName('threshold'), 'threshold');
+      assert.equal(normalizeBaseName('photocopy'), 'photocopy');
+      assert.equal(normalizeBaseName('my-app-backup-v2'), 'my-app');
+
+      assert.equal(hasIgnoredPathSegment('C:\\proj\\.claude\\worktrees\\wt-1'), true);
+      assert.equal(hasIgnoredPathSegment('C:\\proj\\src\\main.js'), false);
+
+      const pruned = pruneNestedChildProjects([
+        { name: 'mono', path: path.join(tempBase, 'mono') },
+        { name: 'web', path: path.join(tempBase, 'mono', 'apps', 'web') },
+        { name: 'sib', path: path.join(tempBase, 'sib') }
+      ]);
+      assert.deepEqual(pruned.map((p) => p.name).sort(), ['mono', 'sib'], 'Nested child project must be pruned while keeping siblings');
+
+      const hasDiscDeclIdx = appJsSrc.indexOf('let hasDiscovery =');
+      const hasDiscMatches = Array.from(appJsSrc.matchAll(/\bhasDiscovery\b/g));
+      assert.ok(
+        hasDiscDeclIdx > appJsSrc.indexOf('(async function init()') &&
+          hasDiscMatches.length > 0 &&
+          hasDiscMatches.every((m) => m.index >= hasDiscDeclIdx),
+        'hasDiscovery must only appear inside init() at or after its declaration (no TDZ/ReferenceError)'
+      );
+
+      const emptyTriageRes = await fetch(`${baseUrl}/api/discover/triage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projects: [] })
+      });
+      assert.equal(emptyTriageRes.status, 400);
+
+      const csrfTriageRes = await fetch(`${baseUrl}/api/discover/triage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: 'http://evil.example' },
+        body: JSON.stringify({ projects: [{ name: 'x', path: patchRepoDir }] })
+      });
+      assert.equal(csrfTriageRes.status, 403);
+
+      // System/Home container & SDK installation guards (cross-platform Windows / macOS / Linux)
+      assert.equal(isSystemOrHomeContainer(os.homedir()), true, 'OS home dir must never be treated as a user project');
+      for (const containerPath of [
+        'C:\\Users\\developer',
+        '/Users/developer',
+        '/home/developer',
+        'C:\\Users\\developer\\dev',
+        'C:\\Users\\developer\\Documents\\GitHub',
+        '/Users/developer/Documents/GitHub',
+        '/home/developer/dev'
+      ]) {
+        assert.equal(isSystemOrHomeContainer(containerPath), true, `Container path must be excluded: ${containerPath}`);
+      }
+      assert.equal(isSystemOrHomeContainer(patchRepoDir), false);
+
+      // Direct custom-folder discovery for non-Git project with subdirs + SaaS/global service detection
+      const unzippedProj = path.join(tempBase, 'unzipped-web-app');
+      await fs.mkdir(path.join(unzippedProj, 'src'), { recursive: true });
+      await fs.mkdir(path.join(unzippedProj, 'public'), { recursive: true });
+      await fs.writeFile(
+        path.join(unzippedProj, 'package.json'),
+        '{"name":"unzipped-web-app","dependencies":{"elevenlabs":"^1.0.0","@deepgram/sdk":"^3.0.0","livekit-client":"^2.0.0"}}',
+        'utf8'
+      );
+      await fs.writeFile(path.join(unzippedProj, '.env.example'), 'NABRA_API_KEY=\n', 'utf8');
+      await fs.writeFile(path.join(unzippedProj, 'src', 'main.js'), 'export const ok = true;\n', 'utf8');
+      await fs.writeFile(path.join(unzippedProj, 'public', 'index.html'), '<!doctype html><h1>App</h1>', 'utf8');
+      const directUnzipped = await discoverLocalProjects([unzippedProj]);
+      assert.equal(directUnzipped.length, 1, 'Direct custom scan on non-Git project folder with subdirs must find root project');
+      assert.equal(directUnzipped[0].name, 'unzipped-web-app');
+      for (const svc of ['ElevenLabs', 'Deepgram', 'LiveKit', 'Nabra']) {
+        assert.ok(directUnzipped[0].onlineServices.includes(svc), `Online service detection must recognize ${svc}`);
+      }
+
+      const sdkSandbox = path.join(tempBase, 'sdk-guard-root');
+      const fakeFlutter = path.join(sdkSandbox, 'flutter');
+      await fs.mkdir(path.join(fakeFlutter, 'bin'), { recursive: true });
+      await fs.mkdir(path.join(fakeFlutter, 'packages', 'flutter'), { recursive: true });
+      await fs.writeFile(path.join(fakeFlutter, 'bin', 'flutter.bat'), '@echo off\r\n', 'utf8');
+      await fs.writeFile(path.join(fakeFlutter, 'README.md'), '# Flutter SDK\n', 'utf8');
+
+      const realAppInSdkRoot = path.join(sdkSandbox, 'my-real-app');
+      await fs.mkdir(path.join(realAppInSdkRoot, '.agents'), { recursive: true });
+      await fs.writeFile(path.join(realAppInSdkRoot, 'package.json'), '{"name":"my-real-app"}', 'utf8');
+      await fs.writeFile(path.join(realAppInSdkRoot, '.cursorignore'), 'dist/\n', 'utf8');
+      await fs.writeFile(path.join(realAppInSdkRoot, 'index.js'), 'export const ok = 1;\n', 'utf8');
+
+      const inspectedMarkers = await inspectLocalProject(realAppInSdkRoot, 'local', { skipGit: true });
+      assert.ok(inspectedMarkers.aiTools.includes('Cursor'), '.cursorignore must detect Cursor remnants');
+      assert.ok(inspectedMarkers.aiTools.includes('Antigravity'), '.agents must detect Antigravity');
+      assert.ok(
+        Array.isArray(inspectedMarkers.topEntries) && inspectedMarkers.topEntries.includes('package.json'),
+        'collectQuickSignals must populate topEntries for Savant AI Triage'
+      );
+
+      const sdkScanRes = await scanAllDrives({ drives: [sdkSandbox], maxDepth: 3 });
+      assert.ok(sdkScanRes.confirmed.some((p) => p.name === 'my-real-app'), 'scanAllDrives must find real user project');
+      const flutterDiscovered = sdkScanRes.confirmed.find((p) => p.name === 'flutter');
+      if (flutterDiscovered) {
+        assert.ok(
+          Array.isArray(flutterDiscovered.topEntries) && flutterDiscovered.topEntries.includes('packages/'),
+          'SDK directory metadata must expose topEntries so Savant can exclude sdk_or_tool cleanly'
+        );
+      }
+
+      const wtMain = path.join(sdkSandbox, 'wt-main');
+      const wtBranch = path.join(sdkSandbox, 'wt-branch');
+      await fs.mkdir(path.join(wtMain, '.git', 'worktrees', 'wt-branch'), { recursive: true });
+      await fs.writeFile(path.join(wtMain, 'package.json'), '{"name":"wt-main"}', 'utf8');
+      await fs.mkdir(wtBranch, { recursive: true });
+      await fs.writeFile(path.join(wtBranch, '.git'), `gitdir: ${wtMain}/.git/worktrees/wt-branch\n`, 'utf8');
+      await fs.writeFile(path.join(wtBranch, 'package.json'), '{"name":"wt-main"}', 'utf8');
+      assert.equal(await isGitLinkedWorktree(wtMain), false, 'Main git repo with .git dir must not be treated as linked worktree');
+      assert.equal(await isGitLinkedWorktree(wtBranch), true, 'Sibling folder with .git file pointing to .git/worktrees/ must be detected as linked worktree');
+      const wtDiscovered = await discoverLocalProjects([sdkSandbox]);
+      assert.ok(wtDiscovered.some((p) => p.name === 'wt-main'), 'discoverLocalProjects must keep main git repo');
+      assert.ok(!wtDiscovered.some((p) => p.name === 'wt-branch'), 'discoverLocalProjects must skip linked git worktree');
+
+      // False-duplicate guard: ignore AI tooling/skills folders & bogus LLM duplicateGroups
+      assert.equal(isSignatureCodeFile('.claude/hooks/guard-secrets.mjs'), false);
+      assert.equal(isSignatureCodeFile('.opencode/plugins/launchpad-guard.js'), false);
+      assert.equal(isSignatureCodeFile('skills/my-skill/index.js'), false);
+      assert.equal(isSignatureCodeFile('src/data/animals.js'), true);
+
+      const sanitized = sanitizeAnalysisArrays({
+        duplicateGroups: [
+          {
+            groupTitle: 'Fake shared tooling kit',
+            canonicalProject: 'club-portal',
+            copies: [{ name: 'livestock-calc', path: '.claude/templates/' }]
+          },
+          {
+            groupTitle: 'Intra-repo files',
+            canonicalProject: 'marketplace-mobile',
+            copies: [
+              { name: 'native', path: 'app/ad/[id].tsx' },
+              { name: 'web', path: 'app/ad/[id].web.tsx' }
+            ]
+          },
+          {
+            groupTitle: 'Nested subfolder inside same Windows repo',
+            canonicalProject: 'media-editor',
+            copies: [
+              { name: 'media-editor', path: 'C:\\Projects\\media-editor' },
+              { name: 'sub', path: 'C:\\Projects\\media-editor\\data\\projects\\shot1' }
+            ]
+          },
+          {
+            groupTitle: 'Nested subfolder inside same POSIX repo',
+            canonicalProject: 'media-studio',
+            copies: [
+              { name: 'media-studio', path: '/workspace/media-studio' },
+              { name: 'sub', path: '/workspace/media-studio/data/projects/shot1' }
+            ]
+          },
+          {
+            groupTitle: 'Genuine 2-folder duplicate',
+            canonicalProject: 'billing-app',
+            copies: [
+              { name: 'billing-app', path: 'C:\\Projects\\billing-app' },
+              { name: 'billing-app-old', path: 'D:\\Backup\\billing-app-old' }
+            ]
+          }
+        ]
+      });
+      assert.equal(sanitized.duplicateGroups.length, 1, 'Must drop tooling, single-copy, intra-repo file, and nested false duplicateGroups');
+      assert.equal(sanitized.duplicateGroups[0].groupTitle, 'Genuine 2-folder duplicate');
+
+      console.log('✓ Test 12 passed: Secret boundary safety, src priority, nested pruning, TDZ guard & AI Triage endpoint');
     } finally {
       await fs.rm(tempBase, { recursive: true, force: true }).catch(() => {});
     }
 
     console.log('✓ Test 7 passed: Server security, settings, open-folder, streaming full-pc scan & preview API');
     console.log('✓ Test 8 passed: Profile detection, 4M batch splitting & safe template export');
+
+    // 13. SubQ Snap 1.3 System One Decisions integration + /api/snap-gate security + zero dependencies
+    assert.equal(SNAP_MODEL, 'subq-snap-1.3');
+    assert.equal(SNAP_API_URL, 'https://api.subq.ai/v1/systemone');
+    assert.equal(LAUNCH_GATE_QUESTIONS.production_ready.type, 'noul');
+    assert.equal(LAUNCH_GATE_QUESTIONS.recommended_action.type, 'choice');
+    assert.equal(LAUNCH_GATE_QUESTIONS.security_risk.type, 'score');
+
+    const snapPayload = buildSnapPayload({
+      stateText: 'const key = "sk-' + 'liveSecretAbcdef12345678";'
+    });
+    assert.equal(snapPayload.model, 'subq-snap-1.3');
+    assert.ok(!snapPayload.state.includes('liveSecretAbcdef12345678'), 'Snap state must redact secrets before leaving device');
+
+    const hugeArabicText = 'مرحباً بكم في منصة التحليل البرمجي الذكي لاكتشاف الأخطاء. '.repeat(25_000);
+    const boundedSnap = buildSnapPayload({ stateText: hugeArabicText });
+    assert.ok(estimateBpeTokens(boundedSnap.state) < 384_000, 'Snap payload must enforce safe margin below 384K BPE tokens');
+
+    const snapTel = computeSnapTelemetry({ input_tokens: 1_000_000, output_tokens: 0 }, 136);
+    assert.equal(snapTel.costUsd, 0.04, 'Snap 1.3 pricing must compute $0.04 per 1M input tokens');
+    assert.equal(snapTel.outputTokens, 0);
+    assert.equal(snapTel.durationMs, 136);
+
+    const parsedSnap = parseSnapAnswers({
+      production_ready: { type: 'noul', noul: 0.05 },
+      needs_deep_security_xray: { type: 'noul', noul: 0.94 },
+      recommended_action: {
+        type: 'choice',
+        choice: 'fix_blockers',
+        probabilities: { ship_now: 0.02, fix_blockers: 0.95, salvage_and_archive: 0.02, refactor_first: 0.01 },
+        confidence: 0.93
+      },
+      security_risk: { type: 'score', score: 1.88, legend: {}, probabilities: {}, confidence: 0.91 },
+      code_maturity: { type: 'score', score: 1.12, legend: {}, probabilities: {}, confidence: 0.78 }
+    });
+    assert.equal(parsedSnap.production_ready.value, false);
+    assert.equal(parsedSnap.production_ready.probabilityPct, 5);
+    assert.equal(parsedSnap.needs_deep_security_xray.value, true);
+    assert.equal(parsedSnap.recommended_action.choice, 'fix_blockers');
+    assert.equal(parsedSnap.recommended_action.confidencePct, 93);
+    assert.equal(parsedSnap.security_risk.normalizedPct, 94);
+
+    const csrfSnapRes = await fetch(`${baseUrl}/api/snap-gate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'http://evil.example' },
+      body: JSON.stringify({ projectPaths: [demoDir] })
+    });
+    assert.equal(csrfSnapRes.status, 403, '/api/snap-gate must block cross-origin CSRF');
+
+    const emptySnapRes = await fetch(`${baseUrl}/api/snap-gate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ projectPaths: [], subqApiKey: 'dummy-test-key' })
+    });
+    assert.equal(emptySnapRes.status, 400, '/api/snap-gate must reject empty project selection');
+
+    const snapHtmlRes = await fetch(`${baseUrl}/`);
+    assert.equal(snapHtmlRes.headers.get('cache-control'), 'no-cache', 'Static HTML must disable aggressive browser caching');
+    const snapAppJsRes = await fetch(`${baseUrl}/app.js`);
+    assert.equal(snapAppJsRes.headers.get('cache-control'), 'no-cache', 'Static JS must disable aggressive browser caching');
+
+    const snapHtmlSrc = await fs.readFile(path.join(ROOT_DIR, 'public', 'index.html'), 'utf8');
+    const snapAppSrc = await fs.readFile(path.join(ROOT_DIR, 'public', 'app.js'), 'utf8');
+    const snapSavantSrc = await fs.readFile(path.join(ROOT_DIR, 'src', 'savant.js'), 'utf8');
+    const snapServerSrc = await fs.readFile(path.join(ROOT_DIR, 'server.js'), 'utf8');
+    const snapCssSrc = await fs.readFile(path.join(ROOT_DIR, 'public', 'styles.css'), 'utf8');
+    for (const token of ['btnRunSnapGate', 'snapGateSection', 'snap.runBtn', 'kpiAlmostReady', 'btnExportAgentHandoff']) {
+      assert.ok(snapHtmlSrc.includes(token), `public/index.html must include ${token}`);
+    }
+    for (const token of [
+      'runSnapLaunchGate',
+      'renderSnapGate',
+      'snap-gate',
+      'normalizeProjectStatus',
+      'buildAgentHandoffMarkdown',
+      'createInlineExportActions',
+      'scannedAt',
+      'xrayMatchesCurrentWorkspace',
+      'resolveExportScope',
+      'isValidFinding',
+      'sanitizeExportSlug',
+      "createInlineExportActions('xray')",
+      "createInlineExportActions('portfolio')",
+      '() => runAllBatchesSequentially()',
+      'preferXray',
+      'getProjectCardTone',
+      'getSnapCardTone',
+      'findXrayForProject',
+      'openSavedXrayRecord',
+      'btn-card-xray-view',
+      'SNAP_COLLAPSED_KEY',
+      'BOARD_VIEW_KEY',
+      'btnToggleSnapGate',
+      'card-extra-details',
+      'btn-card-open-folder',
+      'btn-snap-open-folder',
+      'btn-xray-open-folder',
+      'getProjectDuplicateInfo',
+      'isValidProjectDuplicateGroup',
+      'dup-edge-ribbon',
+      'orderWithDuplicatesAdjacent',
+      'dup-inline-note'
+    ]) {
+      assert.ok(snapAppSrc.includes(token), `public/app.js must include ${token}`);
+    }
+    assert.ok(snapSavantSrc.includes('sanitizeAnalysisArrays'), 'src/savant.js must sanitize LLM arrays across analyses');
+    assert.ok(snapServerSrc.includes("'no-cache'"), "server.js must set 'no-cache' on mutable static assets");
+    assert.ok(snapServerSrc.includes("'latest-snap.json'") && snapServerSrc.includes('hasSnapGate'), 'server.js must persist Snap 1.3 results');
+    assert.ok(snapServerSrc.includes('latest-xray-history.json') && snapServerSrc.includes('upsertXrayHistory'), 'server.js must persist per-project X-ray history');
+    assert.ok(snapCssSrc.includes('grid-template-columns: repeat(6, minmax(0, 1fr))'), 'styles.css kpi-grid must match 6 KPI cards');
+    for (const cls of [
+      '.card-tone-ready',
+      '.card-tone-amber',
+      '.card-tone-danger',
+      '.snap-card.card-tone-ready',
+      'backdrop-filter: blur(12px)',
+      '.cards-grid.compact-view',
+      '.snap-gate-section.is-collapsed',
+      '.dup-edge-ribbon',
+      '.dup-edge-ribbon.is-primary',
+      '.dup-inline-note',
+      '.has-dup-ribbon',
+      '.progress-fill.tone-ready'
+    ]) {
+      assert.ok(snapCssSrc.includes(cls), `styles.css must include ${cls}`);
+    }
+    for (const token of ['callSavantForJson', 'almost_ready', 'localizedFallbackStrings', 'SCOPE CAP', 'finishReason']) {
+      assert.ok(snapSavantSrc.includes(token), `src/savant.js must include ${token}`);
+    }
+    assert.equal(
+      buildSavantPayload({ messages: [], maxTokens: null }).max_tokens,
+      undefined,
+      'buildSavantPayload must omit max_tokens when maxTokens is null (per SubQ Savant docs)'
+    );
+    assert.ok(filePriority('functions/mcp.js') < filePriority('docs/readme.md'), 'functions/ must outrank docs/');
+    assert.equal(filePriority('contexts/authcontext.tsx'), 3, 'contexts/ must carry core code priority 3');
+    assert.ok(
+      snapServerSrc.includes("reasoningEffort: body.reasoningEffort || 'low'"),
+      'server.js /api/analyze/repo must default reasoningEffort to low to prevent empty thinking exhaustion'
+    );
+    assert.ok(
+      snapServerSrc.includes("repoatlas-portfolio-${packed.contextHash.slice(0, 12)}-${crypto.randomBytes(4).toString('hex')}") &&
+        snapServerSrc.includes("repoatlas-xray-${packed.contextHash.slice(0, 12)}-${crypto.randomBytes(4).toString('hex')}"),
+      'server.js must generate a unique sessionId suffix per fresh scan to avoid stale SubQ cache-node hangs'
+    );
+    for (const loc of ['en.js', 'ar.js', 'fr.js', 'es.js']) {
+      const locSrc = await fs.readFile(path.join(ROOT_DIR, 'public', 'i18n', 'locales', loc), 'utf8');
+      assert.ok(
+        locSrc.includes("'snap.runBtn'") &&
+          locSrc.includes("'snap.action.ship_now'") &&
+          locSrc.includes("'snap.action.salvage_and_archive'") &&
+          locSrc.includes("'kpi.almostReady'") &&
+          locSrc.includes("'status.almost_ready'") &&
+          locSrc.includes("'export.agentHandoff'") &&
+          locSrc.includes("'export.labelProject'") &&
+          locSrc.includes("'export.labelPortfolio'") &&
+          locSrc.includes("'err.title'") &&
+          locSrc.includes("'err.server'") &&
+          locSrc.includes("'card.rescanXray'") &&
+          locSrc.includes("'card.viewXrayResult'") &&
+          locSrc.includes("'card.viewXrayResultNoScore'") &&
+          locSrc.includes("'snap.collapse'") &&
+          locSrc.includes("'snap.expand'") &&
+          locSrc.includes("'board.viewCompact'") &&
+          locSrc.includes("'board.viewDetailed'") &&
+          locSrc.includes("'card.dupRibbon'") &&
+          locSrc.includes("'card.dupPrimaryRibbon'") &&
+          locSrc.includes("'card.dupCopyRibbon'") &&
+          locSrc.includes("'card.dupPrimaryNote'") &&
+          locSrc.includes("'warn.parseFallback'"),
+        `Locale ${loc} missing Snap 1.3 or 4-tier calibration/handoff keys`
+      );
+    }
+    const pkgJson = JSON.parse(await fs.readFile(path.join(ROOT_DIR, 'package.json'), 'utf8'));
+    assert.equal(Object.keys(pkgJson.dependencies || {}).length, 0, 'RepoAtlas must maintain zero external npm dependencies');
+
+    // Static hygiene: zero undefined CSS custom properties & zero personal workspace references
+    const definedCssVars = new Set([...snapCssSrc.matchAll(/(--[a-zA-Z0-9_-]+)\s*:/g)].map((m) => m[1]));
+    const undefinedCssVars = [...snapCssSrc.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)/g)]
+      .map((m) => m[1])
+      .filter((v) => !definedCssVars.has(v));
+    assert.deepEqual(undefinedCssVars, [], 'styles.css must not reference undefined CSS custom properties');
+
+    const personalCheckFiles = [
+      path.join(ROOT_DIR, 'src', 'discovery.js'),
+      path.join(ROOT_DIR, 'src', 'savant.js'),
+      path.join(ROOT_DIR, 'src', 'snap.js'),
+      path.join(ROOT_DIR, 'src', 'packer.js'),
+      path.join(ROOT_DIR, 'src', 'github.js'),
+      path.join(ROOT_DIR, 'server.js'),
+      path.join(ROOT_DIR, 'public', 'app.js'),
+      path.join(ROOT_DIR, 'tests', 'verify.mjs')
+    ];
+    const personalLeaksRe = new RegExp(
+      `\\b(?:${[
+        'My' + 'pro',
+        'Users[\\\\/]+' + '8',
+        'mar' + 'abt',
+        'native_' + 'prime',
+        'nabra-' + 'video',
+        'Guard ' + 'Kit',
+        'launch' + 'pad\\.json',
+        '\\bSC' + 'C\\b'
+      ].join('|')})\\b`,
+      'i'
+    );
+    for (const fp of personalCheckFiles) {
+      const src = await fs.readFile(fp, 'utf8');
+      assert.equal(personalLeaksRe.test(src), false, `Must contain zero personal workspace references: ${path.basename(fp)}`);
+    }
+
+    console.log('✓ Test 13 passed: SubQ Snap 1.3 System One integration, /api/snap-gate security, UI/i18n & zero dependencies');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await fs.rm(srvSandbox, { recursive: true, force: true }).catch(() => {});

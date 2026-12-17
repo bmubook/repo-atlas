@@ -23,25 +23,36 @@ const SKIP_LOCK_FILES = new Set([
   'poetry.lock',
   'cargo.lock',
   'pubspec.lock',
-  'composer.lock'
+  'composer.lock',
+  'uv.lock',
+  'go.sum',
+  'gemfile.lock',
+  'pipfile.lock',
+  'podfile.lock',
+  'deno.lock',
+  'flake.lock',
+  'packages.lock.json',
+  'npm-shrinkwrap.json'
 ]);
 
 const SECRET_REGEXES = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/g,
   /AKIA[0-9A-Z]{16}/g,
   /(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/g,
   /whsec_[A-Za-z0-9]{16,}/g,
   /github_pat_[A-Za-z0-9_]{20,}/g,
   /xox[baprs]-[A-Za-z0-9-]{10,}/g,
-  /sk-[A-Za-z0-9_-]{16,}/g,
+  /(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{16,}/g,
   /gh[pousr]_[A-Za-z0-9]{20,}/g,
   /AIza[0-9A-Za-z_-]{20,}/g,
   /subq_[A-Za-z0-9_-]{16,}/g,
-  /(?:hf|gsk|re|npm)_[A-Za-z0-9_-]{16,}/g,
+  /sbp_[A-Za-z0-9]{20,}/g,
+  /SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g,
+  /(?<![A-Za-z0-9_])(?:(?:hf|gsk|re)_|npm_(?!package_|config_))[A-Za-z0-9_-]{16,}/g,
   /pypi-[A-Za-z0-9_-]{20,}/g,
   /eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
-  /Bearer\s+[A-Za-z0-9._-]{24,}/g,
-  /((?:https?|postgres|postgresql|mysql|mongodb(?:\+srv)?|redis):\/\/)[^:\s'"`/@]+:[^@\s'"`]+@/gi
+  /\bBearer\s+[A-Za-z0-9._-]{24,}/gi,
+  /((?:https?|postgres|postgresql|mysql|mongodb(?:\+srv)?|rediss?|amqps?|smtps?|s?ftp|mssql):\/\/)[^:\s'"`/@]+:[^@\s'"`/]+@/gi
 ];
 
 export function isSensitiveFilename(relPath, baseName) {
@@ -59,67 +70,87 @@ export function isSensitiveFilename(relPath, baseName) {
     lower.endsWith('.pem') ||
     lower.endsWith('.key') ||
     lower.endsWith('.p12') ||
+    lower.endsWith('.p8') ||
     lower.endsWith('.pfx') ||
     lower.endsWith('.jks') ||
     lower.endsWith('.keystore') ||
     lower.endsWith('.ppk') ||
+    lower.endsWith('.snk') ||
+    lower.endsWith('.kdbx') ||
     lower.endsWith('.tfvars') ||
-    lower === 'terraform.tfstate'
+    lower === 'terraform.tfstate' ||
+    lower === 'terraform.tfstate.backup'
   ) {
     return true;
   }
   if (lower.startsWith('id_rsa') || lower.startsWith('id_ed25519')) return true;
-  if (lower.startsWith('firebase-adminsdk-') && lower.endsWith('.json')) return true;
-  if (lower.startsWith('service-account') && lower.endsWith('.json')) return true;
-  if (/(^|\.)secrets?\.(js|ts|mjs|cjs|py|json|ya?ml|txt)$/i.test(lower)) return true;
-  if (lower.includes('secret') && (lower.endsWith('.json') || lower.endsWith('.yaml') || lower.endsWith('.yml') || lower.endsWith('.txt'))) {
+  if (lower === 'key.properties' || lower === 'keystore.properties' || lower === 'google-services.json' || lower === 'googleservice-info.plist') {
     return true;
   }
-  if (lower === 'credentials' || (lower.includes('credentials') && lower.endsWith('.json'))) return true;
+  if (lower.startsWith('firebase-adminsdk-') && lower.endsWith('.json')) return true;
+  if (lower.startsWith('service-account') && lower.endsWith('.json')) return true;
+  if (/(^|\.)secrets?\.(json|ya?ml|toml|ini|txt)$/i.test(lower)) return true;
+  if (lower.includes('secret') && (lower.endsWith('.json') || lower.endsWith('.yaml') || lower.endsWith('.yml') || lower.endsWith('.toml') || lower.endsWith('.ini') || lower.endsWith('.txt'))) {
+    return true;
+  }
+  if (lower === 'credentials' || (lower.includes('credentials') && /\.(json|ya?ml|toml|ini|txt)$/i.test(lower))) return true;
   if (/(?:^|\/)secrets?\//.test(relLower)) return true;
   return false;
 }
 
-function filePriority(relPath) {
-  const lower = relPath.toLowerCase();
+export function filePriority(relPath) {
+  const lower = String(relPath || '').replace(/\\/g, '/').toLowerCase();
   const base = path.posix.basename(lower);
-  if (base.startsWith('readme')) return 1;
+  const isRoot = !lower.includes('/');
+  const isTest =
+    lower.includes('.test.') ||
+    lower.includes('.spec.') ||
+    lower.startsWith('test/') ||
+    lower.startsWith('tests/') ||
+    lower.includes('/tests/') ||
+    lower.includes('/__tests__/');
+
+  if (isRoot && base.startsWith('readme')) return 1;
   if (
-    base === 'package.json' ||
-    base === 'pyproject.toml' ||
-    base === 'requirements.txt' ||
-    base === 'pubspec.yaml' ||
-    base === 'go.mod' ||
-    base === 'cargo.toml' ||
-    base === 'dockerfile' ||
-    base.startsWith('docker-compose')
+    isRoot &&
+    (base === 'package.json' ||
+      base === 'pyproject.toml' ||
+      base === 'requirements.txt' ||
+      base === 'pubspec.yaml' ||
+      base === 'go.mod' ||
+      base === 'cargo.toml' ||
+      base === 'dockerfile' ||
+      base.startsWith('docker-compose') ||
+      base === 'wrangler.toml' ||
+      base === 'wrangler.jsonc' ||
+      base.endsWith('.csproj'))
   ) {
     return 2;
+  }
+  if (
+    !isTest &&
+    (/^(?:src|app|lib|server|api|backend|frontend|functions|workers|contexts|middleware|supabase|components|pages|routes|services|controllers|models|utils|hooks|cmd|internal|pkg)\//.test(lower) ||
+      (isRoot && /\.(?:js|mjs|cjs|ts|tsx|jsx|py|go|rs|dart|cs|java|kt|rb|php|html|svelte|vue)$/.test(base)))
+  ) {
+    return 3;
   }
   if (
     base === 'claude.md' ||
     base === 'agents.md' ||
     base === '.cursorrules' ||
     base === '.windsurfrules' ||
-    lower.includes('.opencode/') ||
-    lower.includes('.gemini/') ||
-    lower.includes('.vscode/') ||
-    lower.includes('copilot-instructions') ||
-    base.includes('mcp')
+    lower.includes('copilot-instructions')
   ) {
-    return 3;
+    return 4;
   }
+  if (isTest) return 6;
   if (
-    lower.includes('.test.') ||
-    lower.includes('.spec.') ||
-    lower.startsWith('test/') ||
-    lower.startsWith('tests/') ||
-    lower.includes('/tests/')
+    /^(?:docs|migrations|data|db|assets|public|reports|backup|backups|dumps|fixtures|logs)\//.test(lower) ||
+    /\.(?:md|txt|sql|csv|json)$/.test(base)
   ) {
-    return 5;
+    return 7;
   }
-  if (lower.endsWith('.md') || lower.endsWith('.txt')) return 6;
-  return 4;
+  return 5;
 }
 
 export function redactSecrets(text) {
@@ -128,10 +159,10 @@ export function redactSecrets(text) {
   for (const re of SECRET_REGEXES) {
     cleaned = cleaned.replace(re, (match, group1) => {
       count += 1;
-      if (group1 && /^(?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis):\/\//i.test(match)) {
+      if (group1) {
         return `${group1}[REDACTED_SECRET]@`;
       }
-      if (match.startsWith('Bearer ')) return 'Bearer [REDACTED_SECRET]';
+      if (/^bearer\s+/i.test(match)) return 'Bearer [REDACTED_SECRET]';
       return '[REDACTED_SECRET]';
     });
   }
@@ -155,8 +186,12 @@ async function collectProjectFiles(projectDir, { includeSubdirs = null, excludeS
   const files = [];
   let redactedFilesCount = 0;
   let skippedLargeFilesCount = 0;
-  const includeSet = Array.isArray(includeSubdirs) && includeSubdirs.length > 0 ? new Set(includeSubdirs) : null;
-  const excludeSet = Array.isArray(excludeSubdirs) && excludeSubdirs.length > 0 ? new Set(excludeSubdirs) : null;
+  const includeSet = Array.isArray(includeSubdirs) && includeSubdirs.length > 0
+    ? new Set(includeSubdirs.map((s) => String(s || '').toLowerCase()))
+    : null;
+  const excludeSet = Array.isArray(excludeSubdirs) && excludeSubdirs.length > 0
+    ? new Set(excludeSubdirs.map((s) => String(s || '').toLowerCase()))
+    : null;
 
   async function walk(currentDir) {
     const entries = await fs.readdir(currentDir, { withFileTypes: true }).catch(() => []);
@@ -167,12 +202,13 @@ async function collectProjectFiles(projectDir, { includeSubdirs = null, excludeS
       if (entry.isDirectory()) {
         if (isIgnoredDirName(entry.name)) continue;
         if (currentDir === projectDir) {
-          if (includeSet && !includeSet.has(entry.name)) continue;
-          if (excludeSet && excludeSet.has(entry.name)) continue;
+          const entryLow = entry.name.toLowerCase();
+          if (includeSet && !includeSet.has(entryLow)) continue;
+          if (excludeSet && excludeSet.has(entryLow)) continue;
         }
         await walk(fullPath);
       } else if (entry.isFile()) {
-        const topBucket = relPath.includes('/') ? relPath.split('/')[0] : '(root)';
+        const topBucket = (relPath.includes('/') ? relPath.split('/')[0] : '(root)').toLowerCase();
         if (includeSet && !includeSet.has(topBucket)) continue;
         if (excludeSet && excludeSet.has(topBucket)) continue;
         const lower = entry.name.toLowerCase();
@@ -347,6 +383,7 @@ export async function packProjects(
 
     const attrs = [
       `name="${escapeAttr(proj.name)}"`,
+      `location="${escapeAttr(proj.source === 'github' ? (proj.fullName || proj.githubSlug || proj.name) : (proj.path || ''))}"`,
       `source="${escapeAttr(proj.source || 'local')}"`,
       `ai_tools="${escapeAttr((proj.aiTools || []).join(','))}"`,
       `tech_stack="${escapeAttr((proj.techStack || []).join(','))}"`,

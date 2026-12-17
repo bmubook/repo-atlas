@@ -68,7 +68,7 @@ Traditional RAG / vector-chunked coding assistants fail on portfolio-wide reason
 Zero external `npm` dependencies. Requires only **[Node.js 20 or newer](https://nodejs.org/)**.
 
 ### Option 1 — 1-Click Desktop App Window (Recommended for Beginners)
-Download the ready-to-run package (**[`RepoAtlas-v1.0.0.zip`](https://github.com/bmubook/repo-atlas/releases/latest/download/RepoAtlas-v1.0.0.zip)** · [All Releases](https://github.com/bmubook/repo-atlas/releases/latest)), extract it, and double-click the launcher for your OS:
+Download the ready-to-run package (**[`RepoAtlas-v1.1.0.zip`](https://github.com/bmubook/repo-atlas/releases/latest/download/RepoAtlas-v1.1.0.zip)** · [All Releases](https://github.com/bmubook/repo-atlas/releases/latest)), extract it, and double-click the launcher for your OS:
 - **Windows:** Double-click [`Start-RepoAtlas.bat`](./Start-RepoAtlas.bat)
 - **macOS:** Double-click [`Start-RepoAtlas.command`](./Start-RepoAtlas.command)
 - **Linux:** Run [`./start-repoatlas.sh`](./start-repoatlas.sh)
@@ -119,6 +119,8 @@ http://localhost:4173
   - **Reusable Templates & Copy Comparison** (duplicate verdicts + salvageable utilities),
   - **Deep Security & Bug Audit** (run on full cache or target any single repository directly inside the **Deep Audit** tab),
   - **Production & Launch Readiness** + **Follow-Up Cached Chat** (`$0.01 / 1M` cached tokens) with live SSE streaming telemetry.
+- **v1.1.0 — SubQ Snap 1.3 System One Instant Launch Gate (`src/snap.js`, `POST /v1/systemone`, `$0.04 / 1M` input, `$0` output, `~136ms`):** Evaluates selected repositories in parallel using structured `noul`, `choice`, and `score` questions (`production_ready`, `needs_deep_security_xray`, `recommended_action`, `security_risk`, `code_maturity`) with confidence percentages.
+- **v1.1.0 — Cached Unified Diff Patch Engine & Read-Only `git apply --check` (`POST /api/generate-patch`, `POST /api/patch/check`):** Reuses Savant 1.4's warm Prompt Cache (`< 1¢`) to generate downloadable `.patch` fixes for security/bug findings and cross-repo module transplants, verified via read-only `git apply --check` without modifying user files, plus scoped **AI Agent Handoff (`.md`)** exports.
 - **Interactive SVG Architecture Map + Reusable Template Exporter (`src/templates.js`):**
   - Zoomable multi-layer graph linking projects, AI tools, and shared modules, plus one-click export to `exported-templates/` with inline secret redaction and a ready-to-paste `SONNET_HANDOFF_PROMPT.md`.
 - **Persistent Disk Reports:**

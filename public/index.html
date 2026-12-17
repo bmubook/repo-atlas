@@ -271,11 +271,7 @@
 
             <div id="paneLocal">
               <div class="btn-stack">
-                <button class="btn btn-accent" id="btnLoadDemo" type="button">
-                  <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg>
-                  <span data-i18n="src.loadDemo">Load demo workspace (5 projects)</span>
-                </button>
-                <button class="btn btn-secondary" id="btnAutoDetect" type="button">
+                <button class="btn btn-accent" id="btnAutoDetect" type="button">
                   <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
                   <span data-i18n="src.autoDetect">Smart auto-detect (AI apps &amp; workspaces)</span>
                 </button>
@@ -283,11 +279,6 @@
                   <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg>
                   <span data-i18n="src.fullPcScan">Full PC scan (all drives)</span>
                 </button>
-              </div>
-
-              <div class="drive-picker hidden" id="drivePickerRow">
-                <span class="drive-picker-label" data-i18n="scan.drivesLabel">Drives to scan</span>
-                <div class="drive-picker-list" id="drivePicker"></div>
               </div>
 
               <div class="scan-progress hidden" id="scanProgressPanel" role="status" aria-live="polite">
@@ -301,14 +292,30 @@
               </div>
 
               <p class="hint hidden" id="scanSummary" role="status"></p>
-              <div class="suggested-roots" id="suggestedRoots"></div>
 
-              <label class="field-label" for="customRootInput" data-i18n="src.customPathLabel">Custom projects folder</label>
-              <div class="input-row">
-                <input type="text" id="customRootInput" class="input input-code" data-i18n-placeholder="src.customPath" placeholder="e.g. C:\Users\me\Projects" autocomplete="off" spellcheck="false" />
-                <button class="btn btn-outline" id="btnBrowseFolder" type="button" data-i18n="src.browse">Browse…</button>
-                <button class="btn btn-secondary" id="btnScanCustom" type="button" data-i18n="src.scan">Scan</button>
-              </div>
+              <details class="advanced-scan-details" id="advancedScanDetails">
+                <summary data-i18n="src.advancedOptions">More scan options (drives, custom folder, demo)</summary>
+                <div class="advanced-scan-body">
+                  <div class="drive-picker hidden" id="drivePickerRow">
+                    <span class="drive-picker-label" data-i18n="scan.drivesLabel">Drives to scan</span>
+                    <div class="drive-picker-list" id="drivePicker"></div>
+                  </div>
+
+                  <label class="field-label" for="customRootInput" data-i18n="src.customPathLabel">Custom projects folder</label>
+                  <div class="input-row">
+                    <input type="text" id="customRootInput" class="input input-code" data-i18n-placeholder="src.customPath" placeholder="e.g. C:\Users\me\Projects" autocomplete="off" spellcheck="false" />
+                    <button class="btn btn-outline" id="btnBrowseFolder" type="button" data-i18n="src.browse">Browse…</button>
+                    <button class="btn btn-secondary" id="btnScanCustom" type="button" data-i18n="src.scan">Scan</button>
+                  </div>
+
+                  <div class="suggested-roots" id="suggestedRoots"></div>
+
+                  <button class="btn btn-outline btn-sm" id="btnLoadDemo" type="button">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg>
+                    <span data-i18n="src.loadDemo">Load demo workspace (5 projects)</span>
+                  </button>
+                </div>
+              </details>
             </div>
 
             <div id="paneGithub" hidden>
@@ -337,17 +344,33 @@
 
             <div class="chip-row" id="aiFilterChips" role="group" data-i18n-aria-label="disc.filter" aria-label="Filter by AI tool"></div>
 
+            <div class="search-row" id="localSearchRow">
+              <input id="localSearchInput" class="input search-input" type="search" data-i18n-placeholder="disc.searchPlaceholder" placeholder="Search projects by name, path, or tech…" autocomplete="off" />
+            </div>
+
             <div class="select-actions">
               <button class="link-btn" id="btnSelectAll" type="button" data-i18n="disc.selectAll">Select all</button>
               <button class="link-btn" id="btnSelectNone" type="button" data-i18n="disc.selectNone">Clear selection</button>
               <button class="link-btn hidden" id="btnClearRescan" type="button" data-i18n="disc.clearRescan">Clear / Rescan</button>
               <button class="link-btn hidden" id="btnSelectNewestOnly" type="button" data-i18n="disc.newestOnly">Newest copies only</button>
               <button class="link-btn hidden" id="btnAuditDuplicates" type="button" data-i18n="disc.auditDuplicates">Audit duplicates with Savant</button>
+              <button class="link-btn hidden" id="btnAiTriage" type="button" data-i18n="triage.btn">Smart AI Triage (Savant)</button>
+              <label class="auto-triage-toggle" id="autoTriageWrap">
+                <input type="checkbox" id="chkAutoTriage" checked />
+                <span data-i18n="triage.autoToggle">Auto-filter after scan (Savant)</span>
+              </label>
             </div>
+
+            <div class="triage-banner hidden" id="triageBanner" role="region" aria-live="polite"></div>
 
             <div class="project-list" id="projectChecklist">
               <div class="empty-mini" data-i18n="disc.none">Choose “Load demo workspace”, “Smart auto-detect”, or “Full PC scan” to begin.</div>
             </div>
+
+            <details class="possible-details" id="aiExcludedDetails" hidden>
+              <summary id="aiExcludedSummary"></summary>
+              <div class="project-list" id="aiExcludedChecklist"></div>
+            </details>
 
             <div class="gh-list" id="ghRepoList" hidden>
               <div class="empty-mini" data-i18n="disc.ghNone">Click “Fetch” in step 1 to load your GitHub repositories.</div>
@@ -413,6 +436,10 @@
                 <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2A2.5 2.5 0 0 0 7 4.5v.3A3 3 0 0 0 5 8a3 3 0 0 0 1 2.2A3.5 3.5 0 0 0 5 13a3.5 3.5 0 0 0 2.5 3.3A3 3 0 0 0 12 19V4.5A2.5 2.5 0 0 0 9.5 2zM14.5 2A2.5 2.5 0 0 1 17 4.5v.3A3 3 0 0 1 19 8a3 3 0 0 1-1 2.2 3.5 3.5 0 0 1 1 2.8 3.5 3.5 0 0 1-2.5 3.3A3 3 0 0 1 12 19"/></svg>
                 <span id="runPortfolioLabel">Run portfolio brain on selection</span>
               </button>
+              <button class="btn btn-snap" id="btnRunSnapGate" type="button">
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg>
+                <span data-i18n="snap.runBtn">Instant Snap 1.3 Launch Gate (~136ms)</span>
+              </button>
               <button class="btn btn-outline" id="btnRunSingleXray" type="button">
                 <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg>
                 <span data-i18n="run.xray">Deep X-ray &amp; map of one project</span>
@@ -452,6 +479,7 @@
           <div class="cached-lens-bar hidden" id="cachedLensBar" role="group" data-i18n-aria-label="lens.cachedHint" aria-label="Run on Prompt Cache:"></div>
           <div class="export-bar hidden" id="exportResultsBar" role="group" data-i18n-aria-label="export.label" aria-label="Export report">
             <span class="cached-lens-label" data-i18n="export.label">Export report:</span>
+            <button class="btn btn-primary btn-sm" id="btnExportAgentHandoff" type="button" data-i18n="export.agentHandoff">AI Agent Handoff (.md)</button>
             <button class="btn btn-secondary btn-sm" id="btnExportMd" type="button" data-i18n="export.md">Download Markdown (.md)</button>
             <button class="btn btn-secondary btn-sm" id="btnExportJson" type="button" data-i18n="export.json">Download JSON (.json)</button>
             <button class="btn btn-outline btn-sm" id="btnSaveReportDisk" type="button" data-i18n="export.saveDisk">Save to reports/ folder</button>
@@ -460,9 +488,11 @@
 
           <!-- Board -->
           <div class="tab-pane" id="tab-board" role="tabpanel" aria-labelledby="tab-btn-board" tabindex="0">
+            <section class="snap-gate-section hidden" id="snapGateSection" aria-live="polite"></section>
             <dl class="kpi-grid" id="kpiGrid">
               <div class="kpi-card"><dt class="kpi-label" data-i18n="kpi.total">Total projects</dt><dd class="kpi-value" id="kpiTotal">—</dd></div>
               <div class="kpi-card kpi-ready"><dt class="kpi-label" data-i18n="kpi.ready">Ready to ship</dt><dd class="kpi-value" id="kpiReady">—</dd></div>
+              <div class="kpi-card kpi-almost"><dt class="kpi-label" data-i18n="kpi.almostReady">Almost ready</dt><dd class="kpi-value" id="kpiAlmostReady">—</dd></div>
               <div class="kpi-card kpi-incomplete"><dt class="kpi-label" data-i18n="kpi.incomplete">Incomplete</dt><dd class="kpi-value" id="kpiIncomplete">—</dd></div>
               <div class="kpi-card kpi-dead"><dt class="kpi-label" data-i18n="kpi.dead">Dead / archived</dt><dd class="kpi-value" id="kpiDead">—</dd></div>
               <div class="kpi-card kpi-score"><dt class="kpi-label" data-i18n="kpi.score">Portfolio score</dt><dd class="kpi-value" id="kpiScore">—</dd></div>
@@ -606,6 +636,33 @@
       <div class="modal-footer">
         <button class="btn btn-ghost" id="btnCancelBreakdown" type="button" data-i18n="common.close">Close</button>
         <button class="btn btn-primary" id="btnRunBreakdownSlice" type="button">X-ray selected folders</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= Cross-repo / fix patch preview dialog ================= -->
+  <div class="modal-backdrop" id="patchModal" hidden>
+    <div class="modal card-surface modal-wide" role="dialog" aria-modal="true" aria-labelledby="patchModalTitle">
+      <div class="modal-header">
+        <h2 id="patchModalTitle">Generated Patch Preview</h2>
+        <button class="btn btn-ghost btn-icon" id="btnClosePatch" type="button" data-i18n-aria-label="common.close" aria-label="Close">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="telemetry-strip hidden" id="patchTelemetryBar"></div>
+        <p class="hint" id="patchSummaryText" style="margin:10px 0 8px"></p>
+        <div class="project-item-meta" id="patchFilesRow" style="margin-block-end:10px"></div>
+        <div class="diff-viewer" id="patchDiffView" dir="ltr" tabindex="0" role="region" aria-label="Unified git diff preview"></div>
+        <ul class="mini-list hidden" id="patchNotesList" style="margin-block-start:10px"></ul>
+        <div class="modal-feedback hidden" id="patchDryRunStatus" role="status" aria-live="polite"></div>
+        <p class="hint" id="patchDryRunReadOnlyHint" style="margin:10px 0 0" data-i18n="patch.dryRunReadOnlyHint">Dry-Run uses read-only `git apply --check` — your local repository files are never modified automatically.</p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" id="btnCancelPatch" type="button" data-i18n="common.close">Close</button>
+        <button class="btn btn-outline hidden" id="btnDryRunPatch" type="button" data-i18n="patch.dryRunBtn">Dry-Run Check (git apply --check)</button>
+        <button class="btn btn-secondary" id="btnCopyGitApply" type="button" data-i18n="patch.copyApplyBtn">Copy git apply</button>
+        <button class="btn btn-primary" id="btnDownloadPatch" type="button" data-i18n="patch.downloadBtn">Download .patch</button>
       </div>
     </div>
   </div>

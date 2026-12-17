@@ -22,7 +22,9 @@ import {
   getAvailableDrives,
   scanAllDrives,
   inspectLocalProject,
-  inspectProjectBreakdown
+  inspectProjectBreakdown,
+  normalizeLocalPath,
+  localPathKey
 } from './src/discovery.js';
 import {
   CLONE_CACHE_DIR,
@@ -33,15 +35,20 @@ import {
   reconcileWithLocal,
   cloneGithubRepos
 } from './src/github.js';
-import { packProjects } from './src/packer.js';
+import { packProjects, redactSecrets } from './src/packer.js';
 import {
   SAVANT_MODEL,
   testSavantConnection,
   analyzePortfolio,
   runCachedLens,
   inspectSingleRepo,
-  chatWithContext
+  chatWithContext,
+  generatePatch,
+  validateUnifiedPatch,
+  mergePatchTelemetry,
+  triageLocalPortfolio
 } from './src/savant.js';
+import { SNAP_MODEL, evaluateProjectsWithSnap } from './src/snap.js';
 import { exportReusableTemplate } from './src/templates.js';
 
 function isContextWindowError(err) {
@@ -59,6 +66,179 @@ async function persistLatestReport(reportsDir, filename, payload) {
   } catch {
     /* non-blocking */
   }
+}
+
+function xrayHistoryKey(project) {
+  if (!project || typeof project !== 'object') return '';
+  if (project.path) return localPathKey(String(project.path));
+  return String(project.fullName || project.name || '').trim().toLowerCase();
+}
+
+async function upsertXrayHistory(reportsDir, payload) {
+  const key = xrayHistoryKey(payload?.project);
+  if (!key) return;
+  try {
+    const fp = path.join(reportsDir, 'latest-xray-history.json');
+    let history = {};
+    try {
+      const parsed = JSON.parse(await fs.readFile(fp, 'utf8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) history = parsed;
+    } catch {
+      /* first history entry */
+    }
+    history[key] = payload;
+    const entries = Object.entries(history);
+    if (entries.length > 25) {
+      entries.sort((a, b) => Date.parse(b[1]?.savedAt || 0) - Date.parse(a[1]?.savedAt || 0));
+      history = Object.fromEntries(entries.slice(0, 25));
+    }
+    await persistLatestReport(reportsDir, 'latest-xray-history.json', history);
+  } catch {
+    /* non-blocking */
+  }
+}
+
+function isInsideDir(baseDir, targetPath) {
+  const rel = path.relative(baseDir, targetPath);
+  return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+function resolveVerifiedLocalTarget(session, targetProject, requestedPath) {
+  const metas = Array.isArray(session?.projectsMeta)
+    ? session.projectsMeta
+    : session?.projectMeta
+      ? [session.projectMeta]
+      : [];
+  const reqKey = requestedPath ? localPathKey(String(requestedPath)) : '';
+  const hasExplicitTarget = Boolean(reqKey || (targetProject && String(targetProject).trim()));
+  const match =
+    metas.find((p) => p?.path && reqKey && localPathKey(p.path) === reqKey) ||
+    metas.find((p) => p?.name && targetProject && p.name.toLowerCase() === String(targetProject).trim().toLowerCase()) ||
+    (!hasExplicitTarget && metas.length === 1 ? metas[0] : null);
+  if (!match?.path) return '';
+  if (match.source === 'github' || isInsideDir(CLONE_CACHE_DIR, normalizeLocalPath(match.path))) {
+    return '';
+  }
+  return normalizeLocalPath(match.path);
+}
+
+async function assertSafeLocalDirAndPatchFiles(targetDir, files = []) {
+  if (!targetDir || typeof targetDir !== 'string') {
+    const err = new Error('Target local directory path is required.');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (targetDir.startsWith('\\\\') || !path.isAbsolute(targetDir)) {
+    const err = new Error('Target path must be an absolute local directory.');
+    err.statusCode = 400;
+    throw err;
+  }
+  const abs = path.resolve(targetDir);
+  const lst = await fs.lstat(abs).catch(() => null);
+  if (!lst || lst.isSymbolicLink() || !lst.isDirectory()) {
+    const err = new Error('Target path must be an existing non-symlink local directory.');
+    err.statusCode = 400;
+    throw err;
+  }
+  const realRoot = await fs.realpath(abs);
+
+  for (const rel of files) {
+    const segments = String(rel || '').split('/').filter(Boolean);
+    let cur = realRoot;
+    for (const seg of segments) {
+      cur = path.join(cur, seg);
+      const st = await fs.lstat(cur).catch(() => null);
+      if (!st) break;
+      if (st.isSymbolicLink()) {
+        const err = new Error(`Symlink in target patch path is forbidden: ${rel}`);
+        err.statusCode = 403;
+        throw err;
+      }
+      const realPart = await fs.realpath(cur).catch(() => null);
+      if (realPart && !isInsideDir(realRoot, realPart) && realPart !== realRoot) {
+        const err = new Error(`Target patch path escapes repository root: ${rel}`);
+        err.statusCode = 403;
+        throw err;
+      }
+    }
+  }
+  return realRoot;
+}
+
+function runGitApplyCheck(realRoot, patchText, { recount = false, ignoreSpace = false } = {}) {
+  return new Promise((resolve) => {
+    const args = [
+      'apply',
+      '--check',
+      ...(recount ? ['--recount'] : []),
+      ...(ignoreSpace ? ['--ignore-space-change'] : []),
+      '--whitespace=nowarn',
+      '-'
+    ];
+    const gitEnv = { ...process.env, GIT_CEILING_DIRECTORIES: path.dirname(realRoot) };
+    delete gitEnv.SUBQ_API_KEY;
+    delete gitEnv.GITHUB_TOKEN;
+    const child = spawn('git', args, {
+      cwd: realRoot,
+      env: gitEnv,
+      windowsHide: true
+    });
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        child.kill();
+        resolve({ ok: false, exitCode: 124, stdout, stderr: 'git apply --check timed out.' });
+      }
+    }, 15_000);
+    child.stdout.on('data', (c) => { stdout += c.toString('utf8'); });
+    child.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ ok: false, exitCode: 1, stdout, stderr: err.message });
+    });
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ ok: code === 0, exitCode: code ?? 1, stdout: stdout.trim(), stderr: stderr.trim() });
+    });
+    child.stdin.end(patchText, 'utf8');
+  });
+}
+
+async function probeGitApplyCheck(realRoot, patchText, safeName = 'repoatlas.patch') {
+  const first = await runGitApplyCheck(realRoot, patchText, { recount: false, ignoreSpace: false });
+  if (first.ok) {
+    return { clean: true, usedRecount: false, ignoreSpace: false, exitCode: 0, applyCommand: `git apply ${safeName}`, stderr: '' };
+  }
+  const recountRes = await runGitApplyCheck(realRoot, patchText, { recount: true, ignoreSpace: false });
+  if (recountRes.ok) {
+    return { clean: true, usedRecount: true, ignoreSpace: false, exitCode: 0, applyCommand: `git apply --recount ${safeName}`, stderr: '' };
+  }
+  const ignoreSpaceRes = await runGitApplyCheck(realRoot, patchText, { recount: true, ignoreSpace: true });
+  if (ignoreSpaceRes.ok) {
+    return {
+      clean: true,
+      usedRecount: true,
+      ignoreSpace: true,
+      exitCode: 0,
+      applyCommand: `git apply --recount --ignore-space-change ${safeName}`,
+      stderr: ''
+    };
+  }
+  return {
+    clean: false,
+    usedRecount: false,
+    ignoreSpace: false,
+    exitCode: first.exitCode || recountRes.exitCode || ignoreSpaceRes.exitCode || 1,
+    applyCommand: `git apply ${safeName}`,
+    stderr: first.stderr || recountRes.stderr || ignoreSpaceRes.stderr || 'Patch did not apply cleanly.'
+  };
 }
 
 const MIME_TYPES = {
@@ -147,6 +327,15 @@ function isAllowedLocalOrigin(req) {
   }
 }
 
+function startStreamHeartbeat(res, enabled) {
+  if (!enabled) return () => {};
+  const id = setInterval(() => {
+    writeNdjson(res, { type: 'stage', stage: 'heartbeat' });
+  }, 15_000);
+  id.unref?.();
+  return () => clearInterval(id);
+}
+
 function writeNdjson(res, obj) {
   if (!res.writableEnded && !res.destroyed) {
     res.write(`${JSON.stringify(obj)}\n`);
@@ -170,12 +359,15 @@ async function resolveSelectedProjects({
       throw err;
     }
     if (!p || typeof p !== 'string') continue;
-    const abs = path.resolve(p);
-    if (seen.has(abs)) continue;
-    seen.add(abs);
+    const abs = normalizeLocalPath(p);
+    const key = localPathKey(abs);
+    if (seen.has(key)) continue;
+    const st = await fs.stat(abs).catch(() => null);
+    if (!st || !st.isDirectory()) continue;
+    seen.add(key);
     const inspected = await inspectLocalProject(
       abs,
-      abs.includes('demo-workspace') ? 'demo' : 'local'
+      abs.toLowerCase().includes('demo-workspace') ? 'demo' : 'local'
     );
     resolved.push(inspected);
   }
@@ -188,8 +380,9 @@ async function resolveSelectedProjects({
       concurrency: 4
     });
     for (const c of cloned) {
-      if (seen.has(c.path)) continue;
-      seen.add(c.path);
+      const cKey = localPathKey(c.path);
+      if (seen.has(cKey)) continue;
+      seen.add(cKey);
       resolved.push(c);
     }
   }
@@ -230,6 +423,42 @@ export function createServer({
       const oldestKey = sessions.keys().next().value;
       sessions.delete(oldestKey);
     }
+  }
+
+  function resolveSessionForTarget(requestedSessionId, targetProject = '', targetPath = '') {
+    const direct = requestedSessionId ? sessions.get(requestedSessionId) : null;
+    const reqKey = targetPath ? localPathKey(String(targetPath)) : '';
+    const reqName = String(targetProject || '').trim().toLowerCase();
+    const hasExplicit = Boolean(reqKey || reqName);
+
+    const sessionHasTarget = (sess) => {
+      if (!sess) return false;
+      const metas = Array.isArray(sess.projectsMeta)
+        ? sess.projectsMeta
+        : sess.projectMeta
+          ? [sess.projectMeta]
+          : [];
+      return metas.some((p) => {
+        if (!p) return false;
+        if (reqKey && p.path && localPathKey(p.path) === reqKey) return true;
+        if (reqName) {
+          const pn = String(p.name || '').trim().toLowerCase();
+          const pf = String(p.fullName || p.githubSlug || '').trim().toLowerCase();
+          if (pn === reqName || pf === reqName) return true;
+        }
+        return false;
+      });
+    };
+
+    if (direct && (!hasExplicit || sessionHasTarget(direct))) {
+      return direct;
+    }
+    if (hasExplicit) {
+      const warmList = Array.from(sessions.values()).reverse();
+      const matched = warmList.find((s) => s !== direct && sessionHasTarget(s));
+      if (matched) return matched;
+    }
+    return direct || null;
   }
 
   async function resolveEffectiveKeys() {
@@ -377,6 +606,42 @@ export function createServer({
           suggestedRoots,
           mode: hasExplicitRoots ? 'roots' : 'app-registries'
         });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/discover/triage') {
+        const body = await readJsonBody(req);
+        if (!Array.isArray(body.projects) || body.projects.length === 0) {
+          return sendJson(res, 400, { error: 'Discovered projects list is required for AI Triage.' });
+        }
+        const cfg = await resolveEffectiveKeys();
+        const apiKey = (body.subqApiKey && String(body.subqApiKey).trim()) || cfg.subqApiKey;
+        const result = await triageLocalPortfolio({
+          projects: body.projects,
+          budgetTokens: body.budgetTokens || 3_500_000,
+          language: body.language || 'en',
+          apiKey,
+          signal: reqAbort.signal
+        });
+        return sendJson(res, 200, { ok: true, ...result });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/reports/save-merged-portfolio') {
+        const body = await readJsonBody(req, 12_000_000);
+        if (!body?.analysis || typeof body.analysis !== 'object') {
+          return sendJson(res, 400, { error: 'Merged portfolio analysis payload is required.' });
+        }
+        const mergedPayload = {
+          sessionId: body.sessionId || null,
+          lens: body.lens || 'catalog',
+          multiBatch: Boolean(body.multiBatch),
+          packStats: body.packStats || null,
+          analysis: body.analysis,
+          telemetry: body.telemetry || null,
+          timings: body.timings || null,
+          savedAt: new Date().toISOString()
+        };
+        await persistLatestReport(reportsDir, 'latest-portfolio.json', mergedPayload);
+        return sendJson(res, 200, { ok: true });
       }
 
       if (req.method === 'POST' && pathname === '/api/discover/full-pc/stop') {
@@ -533,7 +798,10 @@ export function createServer({
             .catch(() => false);
           if (hasClone) {
             const ghProj = await inspectLocalProject(cloneDir, 'github');
+            ghProj.name = fullName.split('/')[1] || ghProj.name;
+            ghProj.fullName = fullName;
             ghProj.githubSlug = fullName;
+            ghProj.id = `gh:${fullName}`;
             projects.push(ghProj);
           } else {
             unclonedGithubCount += 1;
@@ -564,6 +832,39 @@ export function createServer({
         return sendJson(res, 200, { ...stats, unclonedGithubCount });
       }
 
+      if (req.method === 'POST' && pathname === '/api/snap-gate') {
+        const body = await readJsonBody(req);
+        const cfg = await resolveEffectiveKeys();
+        const apiKey = (body.subqApiKey && String(body.subqApiKey).trim()) || cfg.subqApiKey;
+        if (!apiKey) {
+          return sendJson(res, 400, {
+            error: 'SUBQ_API_KEY is missing. Add your SubQ API key in Settings.'
+          });
+        }
+        const projects = await resolveSelectedProjects({
+          projectPaths: Array.isArray(body.projectPaths) ? body.projectPaths : [],
+          githubRepos: Array.isArray(body.githubRepos) ? body.githubRepos : [],
+          githubToken: cfg.githubToken,
+          signal: reqAbort.signal
+        });
+        if (projects.length === 0) {
+          return sendJson(res, 400, { error: 'Select at least one local project or GitHub repository.' });
+        }
+        const evaluated = await evaluateProjectsWithSnap({
+          projects,
+          apiKey,
+          signal: reqAbort.signal
+        });
+        const snapPayload = {
+          ok: true,
+          model: SNAP_MODEL,
+          savedAt: new Date().toISOString(),
+          ...evaluated
+        };
+        await persistLatestReport(reportsDir, 'latest-snap.json', snapPayload);
+        return sendJson(res, 200, snapPayload);
+      }
+
       if (req.method === 'POST' && pathname === '/api/analyze/portfolio') {
         const body = await readJsonBody(req);
         const wantStream = body.stream === true;
@@ -580,6 +881,7 @@ export function createServer({
         }
 
         const t0 = Date.now();
+        const stopHeartbeat = startStreamHeartbeat(res, wantStream);
         try {
           const tCloneStart = Date.now();
           const projects = await resolveSelectedProjects({
@@ -626,7 +928,7 @@ export function createServer({
               includeLineNumbers: false
             });
             packMs += Date.now() - tPackStart;
-            sessionId = `repoatlas-portfolio-${packed.contextHash}`;
+            sessionId = `repoatlas-portfolio-${packed.contextHash.slice(0, 12)}-${crypto.randomBytes(4).toString('hex')}`;
             if (wantStream) {
               writeNdjson(res, {
                 type: 'stage',
@@ -638,7 +940,7 @@ export function createServer({
                 maxAttempts: 3,
                 cloneMs,
                 packMs,
-                timeoutSec: 360
+                timeoutSec: 600
               });
             }
             const tSavantStart = Date.now();
@@ -659,8 +961,10 @@ export function createServer({
               savantMs = result.telemetry?.durationMs || (Date.now() - tSavantStart);
               break;
             } catch (err) {
-              if (isContextWindowError(err) && attempt < 2) {
-                budget = Math.max(250_000, Math.floor(budget * 0.6));
+              const isRetryableTimeout =
+                !reqAbort.signal.aborted && /timed out|aborted/i.test(String(err?.message || ''));
+              if ((isContextWindowError(err) || isRetryableTimeout) && attempt < 2) {
+                budget = Math.max(250_000, Math.floor(budget * 0.55));
                 if (wantStream) {
                   writeNdjson(res, {
                     type: 'stage',
@@ -692,7 +996,8 @@ export function createServer({
             packStats,
             analysis: result.analysis,
             telemetry: result.telemetry,
-            timings: { cloneMs, packMs, savantMs, totalMs }
+            timings: { cloneMs, packMs, savantMs, totalMs },
+            savedAt: new Date().toISOString()
           };
 
           await persistLatestReport(reportsDir, 'latest-portfolio.json', payload);
@@ -708,11 +1013,14 @@ export function createServer({
           }
           return sendJson(res, 200, payload);
         } catch (err) {
+          console.error(`[RepoAtlas] ${pathname} failed: ${err?.message || err}`);
           if (wantStream) {
             writeNdjson(res, { type: 'error', error: err.message });
             return res.end();
           }
           throw err;
+        } finally {
+          stopHeartbeat();
         }
       }
 
@@ -724,6 +1032,11 @@ export function createServer({
         if (!session) {
           return sendJson(res, 404, {
             error: 'Analysis session expired or not found. Run Portfolio Brain first.'
+          });
+        }
+        if (session.mode !== 'portfolio') {
+          return sendJson(res, 400, {
+            error: 'Cached portfolio lenses require an active Portfolio Brain session.'
           });
         }
 
@@ -738,33 +1051,43 @@ export function createServer({
           signal: reqAbort.signal
         });
 
+        const nowIso = new Date().toISOString();
         const lensPayload = {
           sessionId: session.sessionId,
           lens: result.lens,
           analysis: result.analysis,
-          telemetry: result.telemetry
+          telemetry: result.telemetry,
+          savedAt: nowIso
         };
-        if (result.lens === 'catalog') {
-          await persistLatestReport(reportsDir, 'latest-portfolio.json', lensPayload);
-        } else {
-          try {
-            const existing = JSON.parse(await fs.readFile(path.join(reportsDir, 'latest-portfolio.json'), 'utf8'));
-            const merged = {
-              ...existing,
-              sessionId: session.sessionId,
-              lens: result.lens,
-              telemetry: result.telemetry
+        try {
+          const existing = JSON.parse(await fs.readFile(path.join(reportsDir, 'latest-portfolio.json'), 'utf8'));
+          const merged = {
+            ...existing,
+            sessionId: session.sessionId,
+            lens: result.lens,
+            telemetry: result.telemetry,
+            packStats: session.packStats || existing?.packStats || null,
+            savedAt: nowIso
+          };
+          if (result.lens === 'catalog' && result.analysis) {
+            merged.analysis = result.analysis;
+          } else if (result.lens === 'templates' && result.analysis) {
+            merged.analysis = {
+              ...(existing?.analysis || {}),
+              ...result.analysis,
+              projects: existing?.analysis?.projects || [],
+              portfolioScore: existing?.analysis?.portfolioScore ?? result.analysis.portfolioScore
             };
-            if (result.lens === 'templates' && result.analysis) {
-              merged.analysis = {
-                ...(existing?.analysis || {}),
-                ...result.analysis,
-                projects: existing?.analysis?.projects || []
-              };
-            }
-            await persistLatestReport(reportsDir, 'latest-portfolio.json', merged);
-          } catch {
-            /* ignore if no base portfolio report yet */
+          } else if (result.analysis) {
+            merged.analysis = {
+              ...(existing?.analysis || {}),
+              [result.lens]: result.analysis
+            };
+          }
+          await persistLatestReport(reportsDir, 'latest-portfolio.json', merged);
+        } catch {
+          if (result.lens === 'catalog') {
+            await persistLatestReport(reportsDir, 'latest-portfolio.json', lensPayload);
           }
         }
 
@@ -838,7 +1161,10 @@ export function createServer({
           severityFilter: typeof body?.severityFilter === 'string' ? body.severityFilter : 'all',
           customRoot: typeof body?.customRoot === 'string' ? body.customRoot : '',
           lastScanInfo: body?.lastScanInfo && typeof body.lastScanInfo === 'object' ? body.lastScanInfo : null,
+          triageResult: body?.triageResult && typeof body.triageResult === 'object' ? body.triageResult : null,
+          triageTelemetry: body?.triageTelemetry && typeof body.triageTelemetry === 'object' ? body.triageTelemetry : null,
           scanType: typeof body?.scanType === 'string' ? body.scanType : null,
+          scannedAt: typeof body?.scannedAt === 'string' ? body.scannedAt : null,
           savedAt: typeof body?.savedAt === 'string' ? body.savedAt : new Date().toISOString()
         };
         await persistLatestReport(reportsDir, 'latest-discovery.json', payload);
@@ -848,17 +1174,35 @@ export function createServer({
       if (req.method === 'GET' && pathname === '/api/reports/latest') {
         const readOpt = async (name) => {
           try {
-            return JSON.parse(await fs.readFile(path.join(reportsDir, name), 'utf8'));
+            const fp = path.join(reportsDir, name);
+            const [raw, st] = await Promise.all([fs.readFile(fp, 'utf8'), fs.stat(fp)]);
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object' && !parsed.savedAt && st?.mtime) {
+              parsed.savedAt = st.mtime.toISOString();
+            }
+            return parsed;
           } catch {
             return null;
           }
         };
-        const [portfolio, xray, chat, discovery] = await Promise.all([
+        const [portfolio, xray, xrayHistory, snapGate, chat, discovery] = await Promise.all([
           readOpt('latest-portfolio.json'),
           readOpt('latest-xray.json'),
+          readOpt('latest-xray-history.json'),
+          readOpt('latest-snap.json'),
           readOpt('latest-chat.json'),
           readOpt('latest-discovery.json')
         ]);
+        const mergedXrayHistory =
+          xrayHistory && typeof xrayHistory === 'object' && !Array.isArray(xrayHistory) ? { ...xrayHistory } : {};
+        if (xray?.project) {
+          const k = xrayHistoryKey(xray.project);
+          if (k) {
+            const curMs = mergedXrayHistory[k]?.savedAt ? Date.parse(mergedXrayHistory[k].savedAt) || 0 : 0;
+            const latestMs = xray?.savedAt ? Date.parse(xray.savedAt) || 0 : 0;
+            if (!mergedXrayHistory[k] || latestMs >= curMs) mergedXrayHistory[k] = xray;
+          }
+        }
         const sessionActive = Boolean(
           (portfolio?.sessionId && sessions.has(portfolio.sessionId)) ||
           (xray?.sessionId && sessions.has(xray.sessionId))
@@ -867,11 +1211,14 @@ export function createServer({
           ok: true,
           hasPortfolio: Boolean(portfolio),
           hasXray: Boolean(xray),
+          hasSnapGate: Boolean(snapGate?.results?.length),
           hasChat: Boolean(chat?.messages?.length),
           hasDiscovery: Boolean(discovery),
           sessionActive,
           portfolio,
           xray,
+          xrayHistory: mergedXrayHistory,
+          snapGate,
           chat,
           discovery
         });
@@ -901,6 +1248,7 @@ export function createServer({
         }
 
         const t0 = Date.now();
+        const stopHeartbeat = startStreamHeartbeat(res, wantStream);
         try {
           const tCloneStart = Date.now();
           const projects = await resolveSelectedProjects({
@@ -922,7 +1270,7 @@ export function createServer({
           const cloneMs = body.githubRepo ? Date.now() - tCloneStart : 0;
 
           const targetProject = projects[0];
-          let budget = Math.min(Number(body.maxTokens) || 3_000_000, 3_200_000);
+          let budget = Math.min(Number(body.maxTokens) || 600_000, 3_200_000);
           let packed;
           let sessionId;
           let result;
@@ -946,7 +1294,7 @@ export function createServer({
               excludeSubdirs: Array.isArray(body.excludeSubdirs) ? body.excludeSubdirs : null
             });
             packMs += Date.now() - tPackStart;
-            sessionId = `repoatlas-xray-${packed.contextHash}`;
+            sessionId = `repoatlas-xray-${packed.contextHash.slice(0, 12)}-${crypto.randomBytes(4).toString('hex')}`;
             if (wantStream) {
               writeNdjson(res, {
                 type: 'stage',
@@ -958,7 +1306,7 @@ export function createServer({
                 maxAttempts: 3,
                 cloneMs,
                 packMs,
-                timeoutSec: 360
+                timeoutSec: 600
               });
             }
             const tSavantStart = Date.now();
@@ -967,7 +1315,7 @@ export function createServer({
                 context: packed.context,
                 projectMeta: targetProject,
                 language: body.language || 'en',
-                reasoningEffort: body.reasoningEffort || 'high',
+                reasoningEffort: body.reasoningEffort || 'low',
                 sessionId,
                 apiKey,
                 onChunk: wantStream
@@ -978,8 +1326,10 @@ export function createServer({
               savantMs = result.telemetry?.durationMs || (Date.now() - tSavantStart);
               break;
             } catch (err) {
-              if (isContextWindowError(err) && attempt < 2) {
-                budget = Math.max(250_000, Math.floor(budget * 0.6));
+              const isRetryableTimeout =
+                !reqAbort.signal.aborted && /timed out|aborted/i.test(String(err?.message || ''));
+              if ((isContextWindowError(err) || isRetryableTimeout) && attempt < 2) {
+                budget = Math.max(250_000, Math.floor(budget * 0.55));
                 if (wantStream) {
                   writeNdjson(res, {
                     type: 'stage',
@@ -999,6 +1349,8 @@ export function createServer({
             sessionId,
             mode: 'single',
             context: packedContext,
+            projectMeta: targetProject,
+            projectsMeta: [targetProject],
             baseMessages: result.baseMessages,
             packStats
           });
@@ -1010,10 +1362,12 @@ export function createServer({
             packStats,
             analysis: result.analysis,
             telemetry: result.telemetry,
-            timings: { cloneMs, packMs, savantMs, totalMs }
+            timings: { cloneMs, packMs, savantMs, totalMs },
+            savedAt: new Date().toISOString()
           };
 
           await persistLatestReport(reportsDir, 'latest-xray.json', payload);
+          await upsertXrayHistory(reportsDir, payload);
           await persistLatestReport(reportsDir, 'latest-chat.json', {
             sessionId: payload.sessionId,
             updatedAt: new Date().toISOString(),
@@ -1026,11 +1380,14 @@ export function createServer({
           }
           return sendJson(res, 200, payload);
         } catch (err) {
+          console.error(`[RepoAtlas] ${pathname} failed: ${err?.message || err}`);
           if (wantStream) {
             writeNdjson(res, { type: 'error', error: err.message });
             return res.end();
           }
           throw err;
+        } finally {
+          stopHeartbeat();
         }
       }
 
@@ -1076,6 +1433,147 @@ export function createServer({
         return sendJson(res, 200, reply);
       }
 
+      if (req.method === 'POST' && pathname === '/api/generate-patch') {
+        const body = await readJsonBody(req);
+        const cfg = await resolveEffectiveKeys();
+        const apiKey = (body.subqApiKey && String(body.subqApiKey).trim()) || cfg.subqApiKey;
+        const mode = body.mode === 'transplant' ? 'transplant' : 'fix';
+        const tentativeTarget = String(body.targetProject || body.finding?.project || '').trim();
+        const session = resolveSessionForTarget(body.sessionId, tentativeTarget, body.targetPath);
+        if (!session) {
+          return sendJson(res, 404, {
+            error: 'Analysis session expired or not found. Run Portfolio Brain or Deep X-Ray first.'
+          });
+        }
+
+        const targetProject = String(
+          body.targetProject || body.finding?.project || session.projectMeta?.name || ''
+        ).trim();
+        const sourceProject = String(body.sourceProject || body.system?.sourceProject || '').trim();
+        const targetLocalPath = resolveVerifiedLocalTarget(session, targetProject, body.targetPath);
+
+        let patchResult = await generatePatch({
+          baseMessages: session.baseMessages,
+          context: session.context,
+          sessionId: session.sessionId,
+          mode,
+          finding: body.finding || null,
+          system: body.system || null,
+          sourceProject,
+          targetProject,
+          language: body.language || 'en',
+          reasoningEffort: body.reasoningEffort || 'low',
+          apiKey,
+          signal: reqAbort.signal
+        });
+
+        // When targeting a verified local repository, run a read-only git apply --check dry-run;
+        // if context/line offsets fail, perform one Prompt-Cache-reusing repair pass with exact disk snippets.
+        if (targetLocalPath && patchResult.patchValid) {
+          try {
+            const realRoot = await assertSafeLocalDirAndPatchFiles(targetLocalPath, patchResult.filesAffected);
+            const precheck = await probeGitApplyCheck(realRoot, patchResult.patch, patchResult.filename);
+            if (precheck.clean) {
+              patchResult = {
+                ...patchResult,
+                applyCommand: precheck.applyCommand,
+                precheckClean: true
+              };
+            } else if (!/ENOENT|not recognized/i.test(precheck.stderr || '')) {
+              const fileSnippets = [];
+              const targetLine = Number(body.finding?.line) || 0;
+              for (const rel of patchResult.filesAffected.slice(0, 2)) {
+                const candidatePath = path.join(realRoot, ...rel.split('/'));
+                const lst = await fs.lstat(candidatePath).catch(() => null);
+                if (!lst || lst.isSymbolicLink() || !lst.isFile()) continue;
+                const realFile = await fs.realpath(candidatePath).catch(() => null);
+                if (!realFile || !isInsideDir(realRoot, realFile)) continue;
+                const diskRaw = await fs.readFile(realFile, 'utf8').catch(() => '');
+                if (diskRaw) {
+                  let excerpt = diskRaw.slice(0, 14_000);
+                  if (targetLine > 0 && diskRaw.length > 14_000) {
+                    const lines = diskRaw.split(/\r?\n/);
+                    const start = Math.max(0, targetLine - 80);
+                    const end = Math.min(lines.length, targetLine + 120);
+                    excerpt = lines.slice(start, end).join('\n');
+                  }
+                  const safeSnippet = redactSecrets(excerpt).cleaned;
+                  fileSnippets.push(`<exact_file path="${rel}">\n${safeSnippet}\n</exact_file>`);
+                }
+              }
+              const errMsg = precheck.stderr || 'Patch did not apply cleanly.';
+              const repairFeedback = [errMsg, ...fileSnippets].filter(Boolean).join('\n\n');
+              const repaired = await generatePatch({
+                baseMessages: session.baseMessages,
+                context: session.context,
+                sessionId: session.sessionId,
+                mode,
+                finding: body.finding || null,
+                system: body.system || null,
+                sourceProject,
+                targetProject,
+                language: body.language || 'en',
+                reasoningEffort: 'low',
+                repairFeedback,
+                apiKey,
+                signal: reqAbort.signal
+              });
+              const mergedTelemetry = mergePatchTelemetry(patchResult.telemetry, repaired.telemetry);
+              if (repaired.patchValid) {
+                const postCheck = await probeGitApplyCheck(realRoot, repaired.patch, repaired.filename).catch(() => null);
+                patchResult = {
+                  ...repaired,
+                  telemetry: mergedTelemetry,
+                  applyCommand: postCheck?.clean ? postCheck.applyCommand : repaired.applyCommand,
+                  precheckClean: Boolean(postCheck?.clean)
+                };
+              } else {
+                patchResult = { ...patchResult, telemetry: mergedTelemetry };
+              }
+            }
+          } catch {
+            // Never fail patch generation if local git dry-run precheck hits an environment error
+          }
+        }
+
+        return sendJson(res, 200, {
+          ok: true,
+          sessionId: session.sessionId,
+          ...patchResult,
+          targetLocalPath,
+          canDryRun: Boolean(targetLocalPath && patchResult.patchValid)
+        });
+      }
+
+      if (req.method === 'POST' && pathname === '/api/patch/check') {
+        const body = await readJsonBody(req);
+        const patchText = typeof body.patch === 'string' ? body.patch.replace(/\r\n/g, '\n') : '';
+        const validation = validateUnifiedPatch(patchText);
+        if (!validation.valid) {
+          return sendJson(res, 400, {
+            error: validation.errors.join('; ') || 'Invalid unified diff patch.',
+            errors: validation.errors
+          });
+        }
+
+        const realRoot = await assertSafeLocalDirAndPatchFiles(body.targetPath, validation.files);
+        const safeName = path.posix.basename(String(body.filename || 'repoatlas.patch').replace(/\\/g, '/')) || 'repoatlas.patch';
+
+        const probe = await probeGitApplyCheck(realRoot, patchText, safeName);
+
+        return sendJson(res, 200, {
+          ok: true,
+          clean: probe.clean,
+          usedRecount: probe.usedRecount,
+          ignoreSpace: probe.ignoreSpace,
+          exitCode: probe.exitCode,
+          applyCommand: probe.applyCommand,
+          stderr: probe.stderr,
+          filesChecked: validation.files,
+          readOnly: true
+        });
+      }
+
       // Serve static files from public/ with strict path traversal & symlink protection
       if (req.method === 'GET' || req.method === 'HEAD') {
         const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
@@ -1097,6 +1595,9 @@ export function createServer({
           if (!stat.isFile()) return sendJson(res, 404, { error: 'Not found' });
           const ext = path.extname(realFile).toLowerCase();
           const mime = MIME_TYPES[ext] || 'application/octet-stream';
+          const cacheControl = ['.html', '.js', '.css', '.json', '.webmanifest'].includes(ext)
+            ? 'no-cache'
+            : 'public, max-age=3600';
           const rangeHeader = req.headers.range;
           if (rangeHeader && /^bytes=\d*-\d*$/i.test(rangeHeader)) {
             const [sStr, eStr] = rangeHeader.replace(/bytes=/i, '').split('-');
@@ -1116,6 +1617,7 @@ export function createServer({
             }
             res.writeHead(206, {
               ...BASE_SECURITY_HEADERS,
+              'Cache-Control': cacheControl,
               'Content-Range': `bytes ${start}-${end}/${stat.size}`,
               'Accept-Ranges': 'bytes',
               'Content-Length': end - start + 1,
@@ -1131,6 +1633,7 @@ export function createServer({
           }
           res.writeHead(200, {
             ...BASE_SECURITY_HEADERS,
+            'Cache-Control': cacheControl,
             'Accept-Ranges': 'bytes',
             'Content-Length': stat.size,
             'Content-Type': mime
@@ -1149,10 +1652,15 @@ export function createServer({
 
       return sendJson(res, 404, { error: 'Route not found' });
     } catch (err) {
+      if ((err?.statusCode || 500) >= 500) {
+        console.error(`[RepoAtlas] API error on ${req.url}: ${err?.message || err}`);
+      }
       return sendJson(res, err?.statusCode || 500, { error: err.message || 'Internal server error' });
     }
   });
   server.requestTimeout = 0;
+  server.headersTimeout = 0;
+  server.keepAliveTimeout = 120_000;
   return server;
 }
 

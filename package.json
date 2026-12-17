@@ -1,6 +1,6 @@
 {
   "name": "repo-atlas",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Zero-RAG Multi-Repo & AI-Tool Portfolio Brain powered by SubQ Savant 1.4 (4M-token context + prompt caching).",
   "type": "module",
   "main": "server.js",
