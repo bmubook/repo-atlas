@@ -32,6 +32,7 @@ export default {
   'gate.step1': '1. SubQ API',
   'gate.step2': '2. Project source',
   'gate.step3': '3. Analyze',
+  'gate.stepsAria': 'Setup steps',
   'gate.title': 'Connect SubQ Savant API to start',
   'gate.desc':
     'RepoAtlas is powered by SubQ Savant 1.4’s 4M-token context window. Paste your SUBQ_API_KEY below — we verify the connection first before unlocking your workspace.',
@@ -187,7 +188,7 @@ export default {
   'gauge.unclonedGh': ' (+{n} uncloned GitHub repo(s) estimated on run)',
   'gauge.redacted': '{n} secrets protected',
   'batch.overLimit': '{tokens} tokens exceed the 3.5M batch limit — will auto-split into {count} batches when you run (or customize batches now).',
-  'batch.autoSplit': 'Auto-split (4M)',
+  'batch.autoSplit': 'Auto-split (≤ 3.5M)',
   'batch.planTitle': 'Smart context batches ({n})',
   'batch.runAll': 'Run all batches & merge',
   'batch.itemLabel': 'Batch {i} · {projects} project(s) · {tokens} tokens ({pct}%)',
@@ -233,7 +234,7 @@ export default {
   'status.incomplete': 'In progress',
   'status.dead': 'Neglected',
   'status.archived': 'Archived',
-  'warn.parseFallback': 'Warning: Savant 1.4 did not emit complete structured JSON — re-run with Fast effort or Prompt Cache for exact scores.',
+  'warn.parseFallback': 'Warning: Savant 1.4 returned incomplete or unstructured JSON — re-run with Fast effort or Prompt Cache for exact scores; fallback summary shown below.',
 
   'welcome.title': 'Welcome to RepoAtlas',
   'welcome.desc':
@@ -334,7 +335,6 @@ export default {
   'telemetry.timingLocal': 'Pack {pack}s · Savant {savant}s · Total {total}s',
 
   'warn.truncated': 'Note: {n} lower-priority file(s) exceeded the 3.5M-token budget and were omitted.',
-  'warn.parseFallback': 'Savant returned unstructured output instead of strict JSON; showing fallback summary.',
   'warn.rawOutput': 'Show raw Savant response',
 
   'gh.summary':
@@ -461,12 +461,14 @@ export default {
   'patch.dryRunPassRecount': '✓ Clean apply with --recount! Read-only git apply --check passed across {n} file(s).',
   'patch.dryRunFail': '✕ Dry-Run Check reported a mismatch: {err}',
   'patch.dryRunReadOnlyHint': 'Dry-Run uses read-only `git apply --check` — your local repository files are never modified automatically.',
+  'patch.diffAria': 'Unified git diff preview',
+  'gauge.redactedAria': 'Redacted secrets count',
   'patch.filesAffected': 'Affected files: {files}',
   'patch.notesTitle': 'Integration notes',
   'patch.telemetry': '{model} · Cached: {cached} tokens · Prompt: {prompt} · Output: {output} · Cost: ${cost} ({x}× cheaper)',
   'patch.noTarget': 'Select or load at least one target project first.',
   'patch.invalidDiff': 'Patch warning: {err}',
-  'snap.runBtn': 'Instant Snap 1.3 Launch Gate (~136ms)',
+  'snap.runBtn': 'Instant Snap 1.3 Launch Gate',
   'snap.running': 'Running SubQ Snap 1.3 decisions gate…',
   'snap.title': 'SubQ Snap 1.3 Instant Launch Gate',
   'snap.stats': '{count} repo(s) evaluated · Avg: {avgMs}ms/repo · Wall: {wallMs}ms · Input: {tokens} tokens · Cost: ${cost}',
@@ -486,5 +488,9 @@ export default {
   'snap.action.ship_now': 'Ship now',
   'snap.action.fix_blockers': 'Fix blockers',
   'snap.action.salvage_and_archive': 'Salvage & archive',
-  'snap.action.refactor_first': 'Refactor first'
+  'snap.action.refactor_first': 'Refactor first',
+  'disc.searchAria': 'Search local projects',
+  'warn.partialBatch': 'Note: some batches failed during split execution; showing partial results from completed batches only.',
+  'err.scanIncomplete': 'Full PC scan stream ended before completion.',
+  'board.viewToggleAria': 'Board card density'
 };

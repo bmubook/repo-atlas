@@ -1,3 +1,4 @@
+import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
 import { redactSecrets, isSensitiveFilename } from './packer.js';
@@ -87,7 +88,8 @@ export async function callSavant({
   stream = true,
   responseFormat = null,
   onChunk = null,
-  signal = null
+  signal = null,
+  endpointUrl = SUBQ_CHAT_URL
 }) {
   if (!apiKey || !apiKey.trim()) {
     throw new Error('SUBQ_API_KEY is missing. Add your SubQ API key in Settings.');
@@ -106,7 +108,8 @@ export async function callSavant({
   }
 
   const controller = new AbortController();
-  let timedOut = false;
+  let abortReason = null;
+  let abortDurationMs = 0;
   const maxCeilingMs = timeoutMs > 0
     ? (timeoutMs <= 180_000 ? timeoutMs : Math.max(timeoutMs, 900_000))
     : 0;
@@ -114,19 +117,21 @@ export async function callSavant({
   let timer = null;
   let ceilingTimer = null;
 
-  const armIdleTimer = (ms) => {
+  const armIdleTimer = (ms, reason = 'initial') => {
     if (timer) clearTimeout(timer);
     if (ms > 0) {
       timer = setTimeout(() => {
-        timedOut = true;
+        abortReason = reason;
+        abortDurationMs = ms;
         controller.abort();
       }, ms);
     }
   };
-  armIdleTimer(timeoutMs);
+  armIdleTimer(timeoutMs, 'initial');
   if (maxCeilingMs > 0) {
     ceilingTimer = setTimeout(() => {
-      timedOut = true;
+      abortReason = 'ceiling';
+      abortDurationMs = maxCeilingMs;
       controller.abort();
     }, maxCeilingMs);
   }
@@ -145,12 +150,13 @@ export async function callSavant({
   try {
     // Use native node:https instead of Node's undici-backed fetch(), which enforces a hidden
     // 300s headersTimeout/bodyTimeout that aborts multi-million-token Savant prefill passes.
-    const endpoint = new URL(SUBQ_CHAT_URL);
+    const endpoint = new URL(endpointUrl);
+    const requester = endpoint.protocol === 'http:' ? http.request : https.request;
     const res = await new Promise((resolve, reject) => {
-      const req = https.request(
+      const req = requester(
         {
           hostname: endpoint.hostname,
-          port: endpoint.port || 443,
+          port: endpoint.port || (endpoint.protocol === 'http:' ? 80 : 443),
           path: `${endpoint.pathname}${endpoint.search}`,
           method: 'POST',
           headers,
@@ -192,6 +198,7 @@ export async function callSavant({
       let reasoningChars = 0;
       let usage = {};
       let finishReason = null;
+      let sawDone = false;
       let ttftMs = 0;
       let lastReportAt = 0;
 
@@ -200,7 +207,11 @@ export async function callSavant({
         if (!trimmed || trimmed.startsWith(':')) return;
         if (!trimmed.startsWith('data:')) return;
         const rawData = trimmed.slice(5).trim();
-        if (!rawData || rawData === '[DONE]') return;
+        if (!rawData) return;
+        if (rawData === '[DONE]') {
+          sawDone = true;
+          return;
+        }
 
         let chunk;
         try {
@@ -223,13 +234,13 @@ export async function callSavant({
           if (typeof delta.content === 'string' && delta.content.length > 0) {
             if (!ttftMs) ttftMs = Date.now() - startedAt;
             content += delta.content;
-            armIdleTimer(stallTimeoutMs);
+            armIdleTimer(stallTimeoutMs, 'stall');
           }
           const rDelta = delta.reasoning_content || delta.reasoning;
           if (typeof rDelta === 'string' && rDelta.length > 0) {
             if (!ttftMs) ttftMs = Date.now() - startedAt;
             reasoningChars += rDelta.length;
-            armIdleTimer(stallTimeoutMs);
+            armIdleTimer(stallTimeoutMs, 'stall');
           }
           const now = Date.now();
           if (onChunk && ttftMs > 0 && (now - lastReportAt >= 400 || lastReportAt === 0)) {
@@ -241,7 +252,7 @@ export async function callSavant({
 
       for await (const chunk of res) {
         if (chunk && chunk.length > 0) {
-          armIdleTimer(stallTimeoutMs);
+          armIdleTimer(stallTimeoutMs, 'stall');
         }
         buf += decoder.decode(chunk, { stream: true });
         let nlIdx;
@@ -253,6 +264,10 @@ export async function callSavant({
       }
       buf += decoder.decode();
       if (buf.trim()) processLine(buf);
+
+      if (!sawDone && !finishReason) {
+        throw new Error('SubQ Savant SSE stream ended prematurely before completion.');
+      }
 
       const durationMs = Date.now() - startedAt;
       if (onChunk && ttftMs > 0) {
@@ -277,8 +292,15 @@ export async function callSavant({
 
     return { content, usage, telemetry, finishReason };
   } catch (err) {
-    if (timedOut) {
-      throw new Error(`SubQ Savant API timed out after ${Math.round(timeoutMs / 1000)}s.`);
+    if (abortReason) {
+      const secs = Math.round((abortDurationMs || timeoutMs) / 1000);
+      const label =
+        abortReason === 'stall'
+          ? 'stalled without stream chunks'
+          : abortReason === 'ceiling'
+            ? 'hit max request ceiling'
+            : 'timed out waiting for response';
+      throw new Error(`SubQ Savant API ${label} after ${secs}s.`);
     }
     if (err?.name === 'AbortError' || err?.code === 'ABORT_ERR' || signal?.aborted) {
       throw new Error('Request cancelled.');
@@ -472,8 +494,12 @@ function buildPortfolioMetaSummary(projectsMeta = []) {
         : '';
       const platforms = (p.targetPlatforms || []).join(', ') || 'unknown';
       const services = (p.onlineServices || []).join(', ') || 'none';
-      const desc = p.localDescription ? `, desc: "${p.localDescription}"` : '';
-      return `- ${p.name} (path: ${p.path || ''}, github: ${p.githubSlug || 'local_only'}, type: ${p.projectType || 'library'}, platforms: [${platforms}], online: [${services}], updated: ${p.latestActivityDate || 'unknown'}, AI tools: ${(p.aiTools || []).join(', ') || 'none'}, branch: ${p.branch || 'none'}, dirty: ${p.dirtyCount ?? 0}, todos: ${p.todoCount ?? 0}${dupHint}${desc})`;
+      const safeName = redactSecrets(String(p.name || '')).cleaned;
+      const safeSlug = redactSecrets(String(p.githubSlug || 'local_only')).cleaned;
+      const desc = p.localDescription
+        ? `, desc: "${redactSecrets(String(p.localDescription)).cleaned}"`
+        : '';
+      return `- ${safeName} (path: ${p.path || ''}, github: ${safeSlug}, type: ${p.projectType || 'library'}, platforms: [${platforms}], online: [${services}], updated: ${p.latestActivityDate || 'unknown'}, AI tools: ${(p.aiTools || []).join(', ') || 'none'}, branch: ${p.branch || 'none'}, dirty: ${p.dirtyCount ?? 0}, todos: ${p.todoCount ?? 0}${dupHint}${desc})`;
     })
     .join('\n');
 }
@@ -737,7 +763,8 @@ async function callSavantForJson({
   maxTokens = null,
   timeoutMs = 360_000,
   onChunk = null,
-  signal = null
+  signal = null,
+  endpointUrl = SUBQ_CHAT_URL
 }) {
   let { content, telemetry } = await callSavant({
     apiKey,
@@ -748,7 +775,8 @@ async function callSavantForJson({
     maxTokens,
     timeoutMs,
     onChunk,
-    signal
+    signal,
+    endpointUrl
   });
 
   let parsed = extractJson(content);
@@ -772,7 +800,8 @@ async function callSavantForJson({
         maxTokens: null,
         timeoutMs,
         onChunk,
-        signal
+        signal,
+        endpointUrl
       });
       telemetry = mergePatchTelemetry(telemetry, retryRes.telemetry);
       const retryParsed = extractJson(retryRes.content);
@@ -877,6 +906,7 @@ export async function analyzePortfolio({
   lens = 'catalog',
   language = 'en',
   reasoningEffort = 'low',
+  includeLineNumbers = true,
   sessionId,
   apiKey,
   onChunk = null,
@@ -884,11 +914,15 @@ export async function analyzePortfolio({
 }) {
   const activeLens = normalizeLens(lens);
 
+  const lineCitationRule = includeLineNumbers
+    ? 'Follow the specific <lens_request> at the end of the user prompt strictly, cite exact relative file paths and line numbers visible in the XML, never invent keys/secrets, and respond ONLY with valid JSON.'
+    : 'Follow the specific <lens_request> at the end of the user prompt strictly, cite exact relative file paths and symbol names visible in the XML (do not guess line numbers when line prefixes are omitted), never invent keys/secrets, and respond ONLY with valid JSON.';
+
   // Constant prefix across all lenses so prompt_cache_key achieves full context cache hits
   const systemPrompt = [
     'You are RepoAtlas Portfolio Brain powered by SubQ Savant 1.4 (4M-token context).',
     'You inspect ALL provided projects simultaneously in one context window — without RAG or chunking.',
-    'Follow the specific <lens_request> at the end of the user prompt strictly, cite exact relative file paths and line numbers visible in the XML, never invent keys/secrets, and respond ONLY with valid JSON.',
+    lineCitationRule,
     'Keep internal reasoning concise so complete valid JSON is always emitted cleanly.'
   ].join('\n\n');
 
@@ -972,6 +1006,7 @@ export async function runCachedLens({
   lens = 'templates',
   language = 'en',
   reasoningEffort = 'low',
+  includeLineNumbers = true,
   sessionId,
   apiKey,
   onChunk = null,
@@ -983,11 +1018,102 @@ export async function runCachedLens({
     lens,
     language,
     reasoningEffort,
+    includeLineNumbers,
     sessionId,
     apiKey,
     onChunk,
     signal
   });
+}
+
+export async function synthesizeBatches({
+  batchDigests = [],
+  lens = 'catalog',
+  language = 'en',
+  reasoningEffort = 'low',
+  apiKey,
+  signal = null,
+  endpointUrl = SUBQ_CHAT_URL
+}) {
+  if (!Array.isArray(batchDigests) || batchDigests.length < 2) {
+    throw new Error('At least two batch digests are required for cross-batch synthesis.');
+  }
+
+  const systemPrompt = [
+    'You are RepoAtlas Cross-Batch Synthesis Engine powered by SubQ Savant 1.4.',
+    'You receive compact structured digests from multiple portfolio batches (each <= 3.5M tokens) and must uncover cross-batch API/schema mismatches, cross-batch duplicate repositories, shared reusable systems, and a unified portfolio summary & score.',
+    languageInstruction(language),
+    'Respond ONLY with valid JSON matching this schema:',
+    JSON.stringify({
+      summary: 'string (unified executive portfolio summary covering all batches)',
+      portfolioScore: 0,
+      crossRepoPatterns: [
+        {
+          type: 'duplication | shared_vulnerability | rescue_match | integration_opportunity',
+          title: 'string',
+          severity: 'critical | high | medium | info',
+          involvedProjects: ['string'],
+          fileRefs: ['string'],
+          recommendation: 'string'
+        }
+      ],
+      duplicateGroups: [
+        {
+          groupTitle: 'string',
+          canonicalProject: 'string',
+          canonicalReason: 'string',
+          copies: [
+            {
+              name: 'string',
+              path: 'string',
+              isGithubLinked: false,
+              verdict: 'keep_primary | merge_then_archive | safe_to_delete',
+              comparisonNote: 'string',
+              uniqueCodeToRescue: ['string']
+            }
+          ]
+        }
+      ],
+      findings: [
+        {
+          severity: 'critical | high | medium | info',
+          category: 'security | bug | contract_mismatch | config | dead_code | test_gap',
+          project: 'string',
+          title: 'string',
+          file: 'string',
+          line: 1,
+          evidence: 'string',
+          fix: 'string'
+        }
+      ]
+    })
+  ].join('\n\n');
+
+  const compactJson = redactSecrets(JSON.stringify(batchDigests, null, 2)).cleaned;
+  const { content, parsed, telemetry } = await callSavantForJson({
+    apiKey,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: `Lens: ${normalizeLens(lens)}\n\n<batch_digests count="${batchDigests.length}">\n${compactJson}\n</batch_digests>` }
+    ],
+    reasoningEffort,
+    maxTokens: null,
+    timeoutMs: 180_000,
+    signal,
+    endpointUrl
+  });
+
+  const synthesis = parsed || {
+    parseWarning: true,
+    summary: content.slice(0, 1000) || '',
+    portfolioScore: null,
+    crossRepoPatterns: [],
+    duplicateGroups: [],
+    findings: []
+  };
+  sanitizeAnalysisArrays(synthesis);
+
+  return { synthesis, telemetry };
 }
 
 /**
@@ -1004,7 +1130,7 @@ export async function inspectSingleRepo({
   signal = null
 }) {
   const scopeCapRule =
-    'SCOPE CAP (critical for large repositories): Focus on entrypoints, auth, API/functions, state, and core business logic — skip static data/constants tables. Return at most 8-12 key architectural nodes, the top 10-15 highest-impact findings (prioritizing critical/high security & functional bugs), and 5-8 shipChecklist items so complete valid JSON is always emitted concisely.';
+    'SCOPE CAP (critical for large repositories): Focus on entrypoints, auth, API/functions, state, and core business logic — skip static data/constants tables. Return at most 20 key architectural nodes, the top 25 highest-impact findings (prioritizing critical/high security & functional bugs), and 5-10 shipChecklist items so complete valid JSON is always emitted concisely.';
 
   const systemPrompt = [
     'You are RepoAtlas Deep Repo X-Ray powered by SubQ Savant 1.4 (4M-token context).',
@@ -1107,7 +1233,6 @@ export async function chatWithContext({
   question,
   language = 'en',
   reasoningEffort = 'low',
-  repairFeedback = '',
   apiKey,
   signal = null
 }) {
@@ -1391,10 +1516,10 @@ export function validateUnifiedPatch(patchText) {
 
   for (const line of lines) {
     if (line.startsWith('diff --git ')) {
-      const m = line.match(/^diff --git\s+(\S+)\s+(\S+)/);
+      const m = line.match(/^diff --git\s+(?:"([^"]+)"|(\S+))\s+(?:"([^"]+)"|(\S+))/);
       if (m) {
-        checkRawPath(m[1]);
-        checkRawPath(m[2]);
+        checkRawPath(m[1] || m[2]);
+        checkRawPath(m[3] || m[4]);
       } else {
         errors.push(`Malformed diff --git header: ${line}`);
       }
@@ -1447,7 +1572,8 @@ export async function generatePatch({
   reasoningEffort = 'low',
   repairFeedback = '',
   apiKey,
-  signal = null
+  signal = null,
+  endpointUrl = SUBQ_CHAT_URL
 }) {
   const safeMode = mode === 'transplant' ? 'transplant' : 'fix';
   const langLine = languageInstruction(language);
@@ -1553,7 +1679,8 @@ export async function generatePatch({
     sessionId,
     reasoningEffort,
     maxTokens: null,
-    signal
+    signal,
+    endpointUrl
   });
 
   let outcome = buildPatchOutcome(content);
@@ -1562,7 +1689,7 @@ export async function generatePatch({
   // produced no valid diff (e.g. truncated JSON or reasoning-only empty content).
   if (!outcome.cleanPatch || !outcome.validation.valid) {
     const fallbackPrompt = [
-      specBlock,
+      specParts.join('\n'),
       '',
       'Previous output did not yield a complete valid unified diff.',
       'Output ONLY a single fenced ```diff block containing a valid `git diff` with exact `diff --git a/<rel> b/<rel>`, `---`, `+++`, and `@@` hunk lines.',
@@ -1575,7 +1702,8 @@ export async function generatePatch({
       sessionId,
       reasoningEffort,
       maxTokens: null,
-      signal
+      signal,
+      endpointUrl
     });
 
     const retryOutcome = buildPatchOutcome(retryRes.content);
@@ -1693,8 +1821,8 @@ export async function triageLocalPortfolio({
           .slice(-2, -1)[0] || '',
         48
       ) || '-';
-      const name = cleanTriageCell(p?.name, 64) || `dir_${idx}`;
-      const slug = cleanTriageCell(p?.githubSlug, 80) || '-';
+      const name = redactSecrets(cleanTriageCell(p?.name, 64)).cleaned || `dir_${idx}`;
+      const slug = redactSecrets(cleanTriageCell(p?.githubSlug, 80)).cleaned || '-';
       const tok = Math.max(0, Number(p?.estimatedTokens) || 0);
       const files = Math.max(0, Number(p?.fileCount) || 0);
       const dt = p?.latestActivityDate ? String(p.latestActivityDate).slice(0, 10) : '-';
@@ -1887,6 +2015,7 @@ export async function triageLocalPortfolio({
       recommendedTokens,
       budgetTokens: safeBudget,
       fitsSingle4mWindow: recommendedTokens > 0 && recommendedTokens <= safeBudget,
+      truncatedProjectsCount: Math.max(0, projects.length - capped.length),
       excludedItems,
       productGroups
     },

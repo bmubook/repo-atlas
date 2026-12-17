@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
@@ -15,11 +16,22 @@ import {
   isSignatureCodeFile,
   isGitLinkedWorktree,
   isSystemOrHomeContainer,
-  scanAllDrives
+  scanAllDrives,
+  discoverFromAppRegistries
 } from '../src/discovery.js';
 import { reconcileWithLocal, parseGithubRepoInput, estimateGithubRepoTokens } from '../src/github.js';
-import { packProjects, redactSecrets, planContextBatches, estimateBpeTokens, filePriority } from '../src/packer.js';
-import { buildSavantPayload, SAVANT_MODEL, extractJson, extractPatchDiff, validateUnifiedPatch, sanitizeAnalysisArrays } from '../src/savant.js';
+import { packProjects, redactSecrets, planContextBatches, estimateBpeTokens, filePriority, isSensitiveFilename } from '../src/packer.js';
+import {
+  buildSavantPayload,
+  SAVANT_MODEL,
+  extractJson,
+  extractPatchDiff,
+  validateUnifiedPatch,
+  sanitizeAnalysisArrays,
+  callSavant,
+  generatePatch,
+  synthesizeBatches
+} from '../src/savant.js';
 import {
   SNAP_MODEL,
   SNAP_API_URL,
@@ -1321,6 +1333,338 @@ async function runTests() {
     }
 
     console.log('✓ Test 13 passed: SubQ Snap 1.3 System One integration, /api/snap-gate security, UI/i18n & zero dependencies');
+
+    // 14. EGM Hardening: UNC/Symlinks, Expanded Redaction, Host Rebinding, SSE Truncation, i18n Parity, Batch Affinity & CLI
+    // 14a. UNC path rejection (both \\ and //) across discovery, breakdown, packer, templates, and patch check
+    const discUnc = await discoverLocalProjects(['\\\\attacker\\share', '//attacker/share']);
+    assert.equal(discUnc.length, 0, 'discoverLocalProjects must ignore UNC paths');
+    await assert.rejects(() => inspectProjectBreakdown('\\\\attacker\\share'), /UNC/i);
+    await assert.rejects(() => inspectProjectBreakdown('//attacker/share'), /UNC/i);
+    await assert.rejects(() => exportReusableTemplate({ name: 'x', sourcePath: '//attacker/share' }), /UNC/i);
+    await assert.rejects(() => packProjects([{ name: 'unc', path: '//attacker/share' }]), /UNC/i);
+    const uncPatchRes = await fetch(`${baseUrl}/api/patch/check`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        targetPath: '//attacker/share',
+        patch: 'diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -1,1 +1,1 @@\n-a\n+b\n'
+      })
+    });
+    assert.equal(uncPatchRes.status, 400, '/api/patch/check must reject forward-slash UNC paths');
+
+    // 14b. Expanded secret redaction (userless DSN, Basic auth, AWS secret key, webhooks, sensitive filenames)
+    const fakeAwsSecret = ['wJalrXUtnFEMI', 'K7MDENG', 'bPxRfiCYEXAMPLEKEY'].join('/');
+    const fakeSlackHook = ['https://hooks.slack.com', 'services', 'T00000000', 'B00000000', 'X'.repeat(24)].join('/');
+    const expSecInput = [
+      'REDIS_URL=redis://:myTopSecretPass@cache.internal:6379/0',
+      'Authorization: Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==',
+      `AWS_SECRET_ACCESS_KEY=${fakeAwsSecret}`,
+      `WEBHOOK=${fakeSlackHook}`
+    ].join('\n');
+    const expRedacted = redactSecrets(expSecInput);
+    assert.ok(!expRedacted.cleaned.includes('myTopSecretPass'), 'Userless DSN password must be redacted');
+    assert.ok(!expRedacted.cleaned.includes('QWxhZGRpbjpvcGVuIHNlc2FtZQ=='), 'Basic auth token must be redacted');
+    assert.ok(!expRedacted.cleaned.includes(fakeAwsSecret), 'AWS secret key must be redacted');
+    assert.ok(!expRedacted.cleaned.includes('services/T00000000'), 'Slack webhook must be redacted');
+    for (const sf of ['serviceAccount.json', 'service_account_prod.json', 'id_ecdsa', 'kubeconfig', '.kube/config', '.docker/config.json', 'certs/tls.txt']) {
+      assert.equal(isSensitiveFilename(sf, path.posix.basename(sf)), true, `Must treat ${sf} as sensitive`);
+    }
+
+    // 14c. Real DNS-rebinding Host header rejection via raw http.request
+    const evilHostStatus = await new Promise((resolve, reject) => {
+      const req = http.request(
+        {
+          hostname: '127.0.0.1',
+          port: addr.port,
+          path: '/api/health',
+          method: 'GET',
+          headers: { Host: 'evil.example:4173' }
+        },
+        (r) => {
+          r.resume();
+          resolve(r.statusCode);
+        }
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(evilHostStatus, 403, 'Forged Host header must be rejected with 403');
+
+    // 14d. SSE premature truncation guard in callSavant (local mock server)
+    const mockSseServer = http.createServer((req, res) => {
+      req.resume();
+      if (req.url === '/truncate') {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.write('data: {"choices":[{"delta":{"content":"{\\"partial\\":"}}]}\n\n');
+        res.end(); // closed without [DONE] or finish_reason
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write('data: {"choices":[{"delta":{"content":"{\\"ok\\":true}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":10}}\n\n');
+      res.write('data: [DONE]\n\n');
+      res.end();
+    });
+    await new Promise((resolve) => mockSseServer.listen(0, '127.0.0.1', resolve));
+    const mockPort = mockSseServer.address().port;
+    try {
+      await assert.rejects(
+        () =>
+          callSavant({
+            apiKey: 'subq_mock_key_123456',
+            messages: [{ role: 'user', content: 'hi' }],
+            endpointUrl: `http://127.0.0.1:${mockPort}/truncate`
+          }),
+        /ended prematurely/i
+      );
+      const okSse = await callSavant({
+        apiKey: 'subq_mock_key_123456',
+        messages: [{ role: 'user', content: 'hi' }],
+        endpointUrl: `http://127.0.0.1:${mockPort}/ok`
+      });
+      assert.equal(okSse.content, '{"ok":true}');
+      assert.equal(okSse.finishReason, 'stop');
+    } finally {
+      await new Promise((resolve) => mockSseServer.close(resolve));
+    }
+
+    // 14e. Strict i18n key parity & zero duplicate keys across all 4 locales
+    const localeNames = ['en', 'ar', 'fr', 'es'];
+    const localeKeySets = {};
+    for (const code of localeNames) {
+      const fp = path.join(ROOT_DIR, 'public', 'i18n', 'locales', `${code}.js`);
+      const raw = await fs.readFile(fp, 'utf8');
+      const keyMatches = [...raw.matchAll(/^\s*'([a-zA-Z0-9_.-]+)'\s*:/gm)].map((m) => m[1]);
+      const seen = new Set();
+      for (const k of keyMatches) {
+        assert.equal(seen.has(k), false, `Locale ${code}.js has duplicate key: ${k}`);
+        seen.add(k);
+      }
+      localeKeySets[code] = seen;
+    }
+    const baseKeys = Array.from(localeKeySets.en);
+    for (const code of ['ar', 'fr', 'es']) {
+      for (const k of baseKeys) {
+        assert.equal(localeKeySets[code].has(k), true, `Locale ${code}.js missing key: ${k}`);
+      }
+      for (const k of localeKeySets[code]) {
+        assert.equal(localeKeySets.en.has(k), true, `Locale ${code}.js has extra key not in en.js: ${k}`);
+      }
+    }
+
+    // 14f. Quoted paths with spaces in validateUnifiedPatch
+    const spacedPatch = [
+      'diff --git "a/my dir/hello world.js" "b/my dir/hello world.js"',
+      '--- "a/my dir/hello world.js"',
+      '+++ "b/my dir/hello world.js"',
+      '@@ -1,1 +1,1 @@',
+      '-const a = 1;',
+      '+const a = 2;'
+    ].join('\n');
+    assert.equal(validateUnifiedPatch(spacedPatch).valid, true, 'Quoted diff paths with spaces must validate');
+
+    // 14g. Cross-layer affinity batching keeps pulse-web and pulse-api in the same batch
+    const affinityPlan = planContextBatches(
+      [
+        { name: 'pulse-api', estimatedTokens: 1_500_000, projectType: 'backend' },
+        { name: 'other-api', estimatedTokens: 1_500_000, projectType: 'backend' },
+        { name: 'pulse-web', estimatedTokens: 1_500_000, projectType: 'web' },
+        { name: 'other-web', estimatedTokens: 1_500_000, projectType: 'web' }
+      ],
+      { budgetTokens: 3_500_000 }
+    );
+    assert.equal(affinityPlan.batchCount, 2);
+    const pulseBatch = affinityPlan.batches.find((b) => b.projects.some((p) => p.name === 'pulse-api'));
+    assert.ok(pulseBatch.projects.some((p) => p.name === 'pulse-web'), 'pulse-api and pulse-web must group in same batch');
+
+    // 14h. CLI discover --json subprocess smoke test & UI defaults check
+    const cliOut = execFileSync(process.execPath, [path.join(ROOT_DIR, 'cli.js'), 'discover', demoDir, '--json'], {
+      encoding: 'utf8'
+    });
+    const cliJson = JSON.parse(cliOut);
+    assert.equal(cliJson.length, 5, 'CLI discover on demo-workspace must return 5 projects');
+
+    const [uiHtmlRaw, appJsRaw] = await Promise.all([
+      fs.readFile(path.join(ROOT_DIR, 'public', 'index.html'), 'utf8'),
+      fs.readFile(path.join(ROOT_DIR, 'public', 'app.js'), 'utf8')
+    ]);
+    assert.ok(!/<input[^>]*id="chkAutoTriage"[^>]*checked/i.test(uiHtmlRaw), 'chkAutoTriage must NOT be checked by default');
+    assert.ok(appJsRaw.includes('localProjects: state.localProjects'), 'GitHub discovery must send state.localProjects');
+    assert.ok(appJsRaw.includes('/api/analyze/synthesize-batches'), 'Multi-batch run must support cross-batch synthesis');
+
+    // 14i. Server /api/pack/plan endpoint smoke test
+    const planRes = await fetch(`${baseUrl}/api/pack/plan`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        budgetTokens: 3_500_000,
+        projects: [
+          { name: 'p1', estimatedTokens: 2_000_000, projectType: 'web' },
+          { name: 'p2', estimatedTokens: 2_000_000, projectType: 'backend' }
+        ]
+      })
+    });
+    assert.equal(planRes.status, 200);
+    const planJson = await planRes.json();
+    assert.equal(planJson.batchCount, 2);
+
+    console.log('✓ Test 14 passed: EGM hardening (UNC/redaction/Host/SSE/i18n parity/spaced diff/affinity/CLI/pack plan)');
+
+    // 15. Re-Audit verification: generatePatch (initial + repairFeedback), synthesizeBatches schema, spaced git apply --check, symlinks & timeout error
+    const mockApiServer = http.createServer(async (req, res) => {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const bodyStr = Buffer.concat(chunks).toString('utf8');
+      if (req.url === '/slow') {
+        await new Promise((r) => setTimeout(r, 400));
+        if (!res.writableEnded) res.end();
+        return;
+      }
+      if (req.url === '/synth') {
+        const synthObj = {
+          summary: 'Cross-batch synthesis complete.',
+          portfolioScore: 84,
+          crossRepoPatterns: [
+            {
+              type: 'integration_opportunity',
+              title: 'Metrics endpoint mismatch',
+              severity: 'high',
+              involvedProjects: ['pulse-web', 'pulse-api'],
+              fileRefs: ['src/client.js'],
+              recommendation: 'Align /api/v1/metrics'
+            }
+          ],
+          duplicateGroups: [
+            {
+              groupTitle: 'Billing core',
+              canonicalProject: 'legacy-billing',
+              canonicalReason: 'Complete HMAC verifier',
+              copies: [
+                { name: 'legacy-billing', path: 'D:/a', isGithubLinked: false, verdict: 'keep_primary', comparisonNote: 'Canonical', uniqueCodeToRescue: [] },
+                { name: 'billing-old', path: 'D:/b', isGithubLinked: false, verdict: 'safe_to_delete', comparisonNote: 'Stale', uniqueCodeToRescue: [] }
+              ]
+            }
+          ],
+          findings: []
+        };
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: JSON.stringify(synthObj) }, finish_reason: 'stop' }], usage: { prompt_tokens: 200, completion_tokens: 50 } })}\n\n`);
+        res.write('data: [DONE]\n\n');
+        res.end();
+        return;
+      }
+      const isRepair = bodyStr.includes('PREVIOUS DRY-RUN ERROR');
+      const patchJson = {
+        title: isRepair ? 'Repaired Fix' : 'Initial Fix',
+        summary: 'Updates constant',
+        targetProject: 'demo-repo',
+        filename: 'fix.patch',
+        filesAffected: ['src/hello.js'],
+        patch: 'diff --git a/src/hello.js b/src/hello.js\n--- a/src/hello.js\n+++ b/src/hello.js\n@@ -1,2 +1,2 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n',
+        notes: []
+      };
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: JSON.stringify(patchJson) }, finish_reason: 'stop' }], usage: { prompt_tokens: 150, completion_tokens: 40 } })}\n\n`);
+      res.write('data: [DONE]\n\n');
+      res.end();
+    });
+    await new Promise((resolve) => mockApiServer.listen(0, '127.0.0.1', resolve));
+    const mockApiPort = mockApiServer.address().port;
+    try {
+      const gp1 = await generatePatch({
+        context: '<repository></repository>',
+        sessionId: 'sess-gp-1',
+        mode: 'fix',
+        finding: { project: 'demo-repo', title: 'Bug', file: 'src/hello.js', line: 2 },
+        targetProject: 'demo-repo',
+        apiKey: 'subq_mock_key_123456',
+        endpointUrl: `http://127.0.0.1:${mockApiPort}/patch`
+      });
+      assert.equal(gp1.patchValid, true, 'generatePatch initial pass must succeed');
+      assert.equal(gp1.title, 'Initial Fix');
+
+      const gp2 = await generatePatch({
+        context: '<repository></repository>',
+        sessionId: 'sess-gp-1',
+        mode: 'fix',
+        finding: { project: 'demo-repo', title: 'Bug', file: 'src/hello.js', line: 2 },
+        targetProject: 'demo-repo',
+        repairFeedback: 'error: patch failed: src/hello.js:2',
+        apiKey: 'subq_mock_key_123456',
+        endpointUrl: `http://127.0.0.1:${mockApiPort}/patch`
+      });
+      assert.equal(gp2.patchValid, true, 'generatePatch with repairFeedback must succeed without ReferenceError');
+      assert.equal(gp2.title, 'Repaired Fix');
+
+      const synthOut = await synthesizeBatches({
+        batchDigests: [{ batchIndex: 1, projects: [] }, { batchIndex: 2, projects: [] }],
+        apiKey: 'subq_mock_key_123456',
+        endpointUrl: `http://127.0.0.1:${mockApiPort}/synth`
+      });
+      assert.equal(synthOut.synthesis.crossRepoPatterns[0].type, 'integration_opportunity');
+      assert.deepEqual(synthOut.synthesis.crossRepoPatterns[0].involvedProjects, ['pulse-web', 'pulse-api']);
+      assert.equal(synthOut.synthesis.duplicateGroups[0].groupTitle, 'Billing core');
+      assert.equal(synthOut.synthesis.duplicateGroups[0].copies[0].verdict, 'keep_primary');
+
+      await assert.rejects(
+        () =>
+          callSavant({
+            apiKey: 'subq_mock_key_123456',
+            messages: [{ role: 'user', content: 'hi' }],
+            timeoutMs: 120,
+            endpointUrl: `http://127.0.0.1:${mockApiPort}/slow`
+          }),
+        /timed out waiting for response/i
+      );
+    } finally {
+      await new Promise((resolve) => mockApiServer.close(resolve));
+    }
+
+    // 15b. Real git apply --check against file path containing spaces
+    const spacedSandbox = await fs.mkdtemp(path.join(os.tmpdir(), 'repoatlas-spaced-'));
+    try {
+      const spacedDir = path.join(spacedSandbox, 'my dir');
+      await fs.mkdir(spacedDir, { recursive: true });
+      await fs.writeFile(path.join(spacedDir, 'hello world.js'), 'const a = 1;\n', 'utf8');
+      const spacedPatchPayload = [
+        'diff --git "a/my dir/hello world.js" "b/my dir/hello world.js"',
+        '--- "a/my dir/hello world.js"',
+        '+++ "b/my dir/hello world.js"',
+        '@@ -1,1 +1,1 @@',
+        '-const a = 1;',
+        '+const a = 2;'
+      ].join('\n');
+      const spacedCheckRes = await fetch(`${baseUrl}/api/patch/check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetPath: spacedSandbox, patch: spacedPatchPayload, filename: 'spaced.patch' })
+      });
+      assert.equal(spacedCheckRes.status, 200);
+      assert.equal((await spacedCheckRes.json()).clean, true, 'git apply --check must pass on quoted paths with spaces');
+
+      // 15c. Symlink root rejection (when OS permits symlink creation) + discoverFromAppRegistries resilience
+      const realTarget = path.join(spacedSandbox, 'real-proj');
+      const linkTarget = path.join(spacedSandbox, 'sym-proj');
+      await fs.mkdir(realTarget, { recursive: true });
+      await fs.writeFile(path.join(realTarget, 'package.json'), '{"name":"real-proj"}\n', 'utf8');
+      let symlinkCreated = false;
+      try {
+        await fs.symlink(realTarget, linkTarget, process.platform === 'win32' ? 'junction' : 'dir');
+        symlinkCreated = true;
+      } catch {
+        /* OS user lacks symlink privilege; skip symlink assertion cleanly */
+      }
+      if (symlinkCreated) {
+        await assert.rejects(() => inspectLocalProject(linkTarget), /symlink/i);
+        await assert.rejects(() => packProjects([{ name: 'sym', path: linkTarget }]), /symlink/i);
+        await assert.rejects(() => exportReusableTemplate({ name: 'sym', sourcePath: linkTarget }), /symlink/i);
+      }
+      const regRes = await discoverFromAppRegistries();
+      assert.ok(Array.isArray(regRes), 'discoverFromAppRegistries must stay resilient');
+    } finally {
+      await fs.rm(spacedSandbox, { recursive: true, force: true }).catch(() => {});
+    }
+
+    console.log('✓ Test 15 passed: Re-Audit fixes (generatePatch+repairFeedback, synthesizeBatches schema, spaced dry-run, symlinks & timeout)');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await fs.rm(srvSandbox, { recursive: true, force: true }).catch(() => {});

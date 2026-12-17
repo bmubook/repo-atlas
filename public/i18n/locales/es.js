@@ -31,6 +31,7 @@ export default {
   'gate.step1': '1. Clave API SubQ',
   'gate.step2': '2. Fuente de proyectos',
   'gate.step3': '3. Analizar',
+  'gate.stepsAria': 'Pasos de configuración',
   'gate.title': 'Conecta la API de SubQ Savant para empezar',
   'gate.desc':
     'RepoAtlas funciona sobre la ventana de contexto de 4 millones de tokens de SubQ Savant 1.4. Pega tu SUBQ_API_KEY abajo: verificaremos la conexión antes de abrir el espacio de trabajo.',
@@ -186,7 +187,7 @@ export default {
   'gauge.unclonedGh': ' (+{n} repo(s) de GitHub sin clonar)',
   'gauge.redacted': '{n} secretos protegidos',
   'batch.overLimit': '{tokens} tokens superan el límite de 3.5M — se dividirá automáticamente en {count} lotes al ejecutar (o personalízalos ahora).',
-  'batch.autoSplit': 'Dividir (4M)',
+  'batch.autoSplit': 'Dividir (≤ 3,5M)',
   'batch.planTitle': 'Lotes automáticos ({n})',
   'batch.runAll': 'Ejecutar todo y combinar',
   'batch.itemLabel': 'Lote {i} · {projects} proyecto(s) · {tokens} tokens ({pct} %)',
@@ -232,7 +233,7 @@ export default {
   'status.incomplete': 'En desarrollo',
   'status.dead': 'Abandonado',
   'status.archived': 'Archivado',
-  'warn.parseFallback': 'Aviso: Savant 1.4 no devolvió un JSON completo — reintenta en modo Rápido para ver puntuaciones reales.',
+  'warn.parseFallback': 'Aviso: Savant 1.4 devolvió un JSON incompleto o no estructurado — reintenta en modo Rápido para ver puntuaciones reales; resumen alternativo mostrado.',
 
   'welcome.title': 'Bienvenido a RepoAtlas',
   'welcome.desc':
@@ -330,7 +331,6 @@ export default {
   'telemetry.timingLocal': 'Empaq. {pack}s · Savant {savant}s · Total {total}s',
 
   'warn.truncated': 'Nota: {n} archivo(s) de baja prioridad excedieron el límite de 3.5M tokens.',
-  'warn.parseFallback': 'Savant devolvió texto no estructurado en lugar de JSON; mostrando resumen alternativo.',
   'warn.rawOutput': 'Ver respuesta sin procesar',
 
   'gh.summary': 'Total {total} · Públicos {pub} · Privados {priv} · Archivados {arch} · Sincronizados {synced} · Solo GitHub {ghonly}',
@@ -456,12 +456,14 @@ export default {
   'patch.dryRunPassRecount': '✓ ¡Aplicación limpia con --recount en {n} archivo(s)!',
   'patch.dryRunFail': '✕ La prueba en seco falló: {err}',
   'patch.dryRunReadOnlyHint': 'La prueba usa `git apply --check` en solo lectura — tus archivos locales nunca se modifican automáticamente.',
+  'patch.diffAria': 'Vista previa de git diff unificado',
+  'gauge.redactedAria': 'Cantidad de secretos ocultados',
   'patch.filesAffected': 'Archivos afectados: {files}',
   'patch.notesTitle': 'Notas de integración',
   'patch.telemetry': '{model} · Caché: {cached} tokens · Prompt: {prompt} · Salida: {output} · Costo: ${cost} ({x}× más barato)',
   'patch.noTarget': 'Selecciona o carga al menos un proyecto destino primero.',
   'patch.invalidDiff': 'Aviso del parche: {err}',
-  'snap.runBtn': 'Puerta instantánea Snap 1.3 (~136ms)',
+  'snap.runBtn': 'Puerta instantánea Snap 1.3',
   'snap.running': 'Ejecutando puerta de decisión SubQ Snap 1.3…',
   'snap.title': 'Puerta instantánea — SubQ Snap 1.3',
   'snap.stats': '{count} repo(s) evaluado(s) · Prom: {avgMs}ms/repo · Total: {wallMs}ms · Entrada: {tokens} tokens · Costo: ${cost}',
@@ -481,5 +483,9 @@ export default {
   'snap.action.ship_now': 'Lanzar ya',
   'snap.action.fix_blockers': 'Corregir bloqueos',
   'snap.action.salvage_and_archive': 'Rescatar y archivar',
-  'snap.action.refactor_first': 'Refactorizar primero'
+  'snap.action.refactor_first': 'Refactorizar primero',
+  'disc.searchAria': 'Buscar proyectos locales',
+  'warn.partialBatch': 'Nota: algunos lotes fallaron durante la ejecución dividida; se muestran solo los lotes completados.',
+  'err.scanIncomplete': 'El flujo de escaneo completo finalizó antes de completarse.',
+  'board.viewToggleAria': 'Densidad de tarjetas'
 };

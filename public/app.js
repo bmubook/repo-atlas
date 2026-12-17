@@ -50,6 +50,7 @@ const state = {
   triageResult: null,
   triageTelemetry: null,
   multiBatchCount: 0,
+  batchSessionIds: [],
   localSearch: '',
   lastTelemetry: null,
   lastTimings: null,
@@ -84,10 +85,18 @@ let discoverySyncTimer = null;
 function isAutoTriageEnabled() {
   try {
     const v = localStorage.getItem(AUTO_TRIAGE_KEY);
-    return v === null ? true : v === '1';
+    return v === '1';
   } catch {
-    return true;
+    return false;
   }
+}
+
+function normPathKey(p) {
+  const s = String(p || '').trim();
+  if (!s) return '';
+  const isWin = state.health?.platform === 'win32' || /^[a-zA-Z]:[\\/]/.test(s) || /^\\\\/.test(s);
+  const norm = isWin ? s.replace(/\//g, '\\') : s.replace(/\\/g, '/');
+  return isWin ? norm.toLowerCase() : norm;
 }
 
 function getAiExcludedInfoMap() {
@@ -96,7 +105,7 @@ function getAiExcludedInfoMap() {
   if (!tr || !Array.isArray(tr.excludedItems)) return map;
   for (const it of tr.excludedItems) {
     if (!it?.path || String(it.reason || '') === 'too_large') continue;
-    map.set(String(it.path).replace(/\//g, '\\').toLowerCase(), it);
+    map.set(normPathKey(it.path), it);
   }
   return map;
 }
@@ -104,9 +113,7 @@ function getAiExcludedInfoMap() {
 function activeLocalProjects() {
   const excludedMap = getAiExcludedInfoMap();
   if (excludedMap.size === 0) return state.localProjects;
-  return state.localProjects.filter(
-    (p) => !excludedMap.has(String(p.path || '').replace(/\//g, '\\').toLowerCase())
-  );
+  return state.localProjects.filter((p) => !excludedMap.has(normPathKey(p.path)));
 }
 
 function clearActiveAnalysisView() {
@@ -412,7 +419,7 @@ function localizeErrorMessage(message) {
   if (/github clone timed out/i.test(raw)) {
     return t('err.gitCloneTimeout');
   }
-  if (/timed out|timeout|ETIMEDOUT/i.test(raw)) {
+  if (/timed out|stalled|ceiling|timeout|ETIMEDOUT/i.test(raw)) {
     return t('err.timeout');
   }
   if (/fetch failed|networkerror|failed to fetch|ECONNREFUSED|ENOTFOUND/i.test(raw)) {
@@ -437,6 +444,9 @@ function renderWarnings() {
   const trunc = state.lastPackStats?.truncatedFilesCount || 0;
   if (trunc > 0) {
     msgs.push(`<p>${esc(t('warn.truncated', { n: fmt(trunc) }))}</p>`);
+  }
+  if (state.lastWarningAnalysis?.partialBatchWarning || state.portfolioAnalysis?.partialBatchWarning) {
+    msgs.push(`<p>${esc(t('warn.partialBatch'))}</p>`);
   }
   if (state.lastWarningAnalysis?.parseWarning) {
     const raw = state.lastWarningAnalysis.rawFallback || '';
@@ -758,7 +768,7 @@ function renderStage() {
 
 function sameLocalPath(a, b) {
   if (!a || !b) return false;
-  return String(a).replace(/\//g, '\\').toLowerCase() === String(b).replace(/\//g, '\\').toLowerCase();
+  return normPathKey(a) === normPathKey(b);
 }
 
 function selectSourceMode(mode) {
@@ -1283,7 +1293,7 @@ function renderAiExcludedChecklist() {
     ? state.localProjects
         .map((p) => ({
           project: p,
-          info: excludedMap.get(String(p.path || '').replace(/\//g, '\\').toLowerCase())
+          info: excludedMap.get(normPathKey(p.path))
         }))
         .filter((x) => Boolean(x.info))
     : [];
@@ -1394,7 +1404,40 @@ function buildSmartBatchesClient(projects = [], budgetTokens = BATCH_BUDGET_TOKE
     }
   }
 
+  const prefixOf = (p) => {
+    const base = String(p?.name || '').toLowerCase().split(/[-_]/)[0];
+    return base.length >= 3 ? base : '';
+  };
+  const ownerOf = (p) => {
+    const slug = String(p?.githubSlug || p?.fullName || '').toLowerCase();
+    return slug.includes('/') ? slug.split('/')[0] : '';
+  };
+
+  const familyBuckets = new Map();
+  const remainingSingles = [];
   for (const p of singles) {
+    const px = prefixOf(p);
+    if (px) {
+      if (!familyBuckets.has(px)) familyBuckets.set(px, []);
+      familyBuckets.get(px).push(p);
+    } else {
+      remainingSingles.push(p);
+    }
+  }
+  for (const fam of familyBuckets.values()) {
+    const famTokens = fam.reduce((acc, p) => acc + Math.max(1, Number(p.estimatedTokens) || 1), 0);
+    const famTypes = new Set(fam.map((p) => p.projectType || 'library'));
+    if (fam.length >= 2 && famTypes.size >= 2 && famTokens <= budgetTokens) {
+      clusters.push({
+        tokens: famTokens,
+        primaryType: fam[0]?.projectType || 'library',
+        projects: fam
+      });
+    } else {
+      for (const p of fam) remainingSingles.push(p);
+    }
+  }
+  for (const p of remainingSingles) {
     clusters.push({
       tokens: Math.max(1, Number(p.estimatedTokens) || 1),
       primaryType: p.projectType || 'library',
@@ -1405,8 +1448,17 @@ function buildSmartBatchesClient(projects = [], budgetTokens = BATCH_BUDGET_TOKE
   clusters.sort((a, b) => b.tokens - a.tokens);
   const bins = [];
   for (const cl of clusters) {
+    const clPrefixes = new Set(cl.projects.map(prefixOf).filter(Boolean));
+    const clOwners = new Set(cl.projects.map(ownerOf).filter(Boolean));
     if (cl.tokens > budgetTokens && cl.projects.length === 1) {
-      bins.push({ totalTokens: cl.tokens, trimmedNotice: true, types: new Set([cl.primaryType]), projects: [...cl.projects] });
+      bins.push({
+        totalTokens: cl.tokens,
+        trimmedNotice: true,
+        types: new Set([cl.primaryType]),
+        prefixes: clPrefixes,
+        owners: clOwners,
+        projects: [...cl.projects]
+      });
       continue;
     }
     let bestIdx = -1;
@@ -1415,7 +1467,21 @@ function buildSmartBatchesClient(projects = [], budgetTokens = BATCH_BUDGET_TOKE
       const bin = bins[i];
       if (bin.trimmedNotice) continue;
       if (bin.totalTokens + cl.tokens <= budgetTokens) {
-        const score = (bin.types.has(cl.primaryType) ? 1 : 0) * 1_000_000 - i;
+        let affinity = 0;
+        for (const px of clPrefixes) {
+          if (bin.prefixes.has(px)) affinity += 2_000_000;
+        }
+        for (const ow of clOwners) {
+          if (bin.owners.has(ow)) affinity += 500_000;
+        }
+        const isClient = cl.primaryType === 'web' || cl.primaryType === 'mobile' || cl.primaryType === 'desktop';
+        const isServer = cl.primaryType === 'backend' || cl.primaryType === 'ai_agent';
+        const binHasServer = bin.types.has('backend') || bin.types.has('ai_agent');
+        const binHasClient = bin.types.has('web') || bin.types.has('mobile') || bin.types.has('desktop');
+        if ((isClient && binHasServer) || (isServer && binHasClient)) {
+          affinity += 300_000;
+        }
+        const score = affinity - i;
         if (score > bestScore) {
           bestScore = score;
           bestIdx = i;
@@ -1423,10 +1489,19 @@ function buildSmartBatchesClient(projects = [], budgetTokens = BATCH_BUDGET_TOKE
       }
     }
     if (bestIdx === -1) {
-      bins.push({ totalTokens: cl.tokens, trimmedNotice: false, types: new Set([cl.primaryType]), projects: [...cl.projects] });
+      bins.push({
+        totalTokens: cl.tokens,
+        trimmedNotice: false,
+        types: new Set([cl.primaryType]),
+        prefixes: clPrefixes,
+        owners: clOwners,
+        projects: [...cl.projects]
+      });
     } else {
       bins[bestIdx].totalTokens += cl.tokens;
       bins[bestIdx].types.add(cl.primaryType);
+      for (const px of clPrefixes) bins[bestIdx].prefixes.add(px);
+      for (const ow of clOwners) bins[bestIdx].owners.add(ow);
       bins[bestIdx].projects.push(...cl.projects);
     }
   }
@@ -2160,7 +2235,7 @@ function normalizeProjectStatus(p) {
 }
 
 function getXrayHistoryKey(name, projPath) {
-  const p = String(projPath || '').trim().replace(/\//g, '\\').toLowerCase();
+  const p = normPathKey(projPath);
   if (p) return p;
   return String(name || '').trim().toLowerCase();
 }
@@ -2291,10 +2366,8 @@ function isValidProjectDuplicateGroup(grp) {
     .filter(Boolean);
 
   if (matchedLocals.length >= 2) {
-    const uniqueLocalPaths = new Set(matchedLocals.map((lp) => normRoot(lp.path)));
+    const uniqueLocalPaths = new Set(matchedLocals.map((lp) => normPathKey(lp.path)));
     if (uniqueLocalPaths.size < 2) return false;
-    const dupIds = new Set(matchedLocals.map((lp) => lp.duplicateInfo?.groupId).filter(Boolean));
-    if (dupIds.size === 0) return false;
     const diffPkgs = new Set(matchedLocals.map((lp) => String(lp.packageName || '').toLowerCase()).filter(Boolean));
     const diffSlugs = new Set(matchedLocals.map((lp) => String(lp.githubSlug || '').toLowerCase()).filter(Boolean));
     if (diffPkgs.size > 1 && diffSlugs.size <= 0) return false;
@@ -2453,6 +2526,7 @@ function renderBoardFilter() {
   const viewWrap = document.createElement('div');
   viewWrap.className = 'board-view-toggle';
   viewWrap.setAttribute('role', 'group');
+  viewWrap.setAttribute('aria-label', t('board.viewToggleAria'));
   for (const mode of [
     { id: 'compact', key: 'board.viewCompact' },
     { id: 'detailed', key: 'board.viewDetailed' }
@@ -3632,6 +3706,16 @@ async function loadLatestSavedReport() {
       state.lastPackStats = p.packStats || null;
       state.mapGraph = p.analysis?.graph || null;
       state.mapLabel = { key: 'map.portfolio', vars: {} };
+      const nestedLensAnalysis =
+        (p.lens === 'audit' || p.lens === 'launch')
+          ? (isValidObj(p.analysis?.[p.lens])
+              ? p.analysis[p.lens]
+              : (p.analysis?.lens === p.lens ? p.analysis : null))
+          : null;
+      if (nestedLensAnalysis) {
+        state.xrayAnalysis = nestedLensAnalysis;
+        state.xrayProjectName = t(`lens.${p.lens}`);
+      }
     }
     if (res.snapGate && Array.isArray(res.snapGate.results) && res.snapGate.results.length > 0) {
       state.snapGate = res.snapGate;
@@ -3639,7 +3723,9 @@ async function loadLatestSavedReport() {
     if (res.xrayHistory && isValidObj(res.xrayHistory)) {
       for (const rec of Object.values(res.xrayHistory)) rememberXrayResult(rec);
     }
-    if (res.xray) {
+    const portfolioHasNewerLensXray =
+      (res.portfolio?.lens === 'audit' || res.portfolio?.lens === 'launch') && portSavedMs > xraySavedMs && Boolean(state.xrayAnalysis);
+    if (res.xray && !portfolioHasNewerLensXray) {
       rememberXrayResult(res.xray);
       const x = res.xray;
       state.xrayAnalysis = x.analysis || null;
@@ -3784,14 +3870,12 @@ function renderTriageBanner() {
       const exact = state.localProjects.find((p) => sameLocalPath(p.path, pPath))?.path;
       if (exact && valid.has(exact)) chosen.add(exact);
     }
-    if (chosen.size > 0) {
-      state.selectedLocalPaths = chosen;
-      state.batchPlan = null;
-      renderProjectChecklist();
-      renderPortfolioBoard();
-      persistDiscoveryState();
-      await updatePackPreview();
-    }
+    state.selectedLocalPaths = chosen;
+    state.batchPlan = null;
+    renderProjectChecklist();
+    renderPortfolioBoard();
+    persistDiscoveryState();
+    await updatePackPreview();
   });
   banner.querySelector('#btnDismissTriage')?.addEventListener('click', () => {
     state.triageResult = null;
@@ -3834,10 +3918,8 @@ async function runAiTriage({ autoApply = false } = {}) {
         const exact = state.localProjects.find((p) => sameLocalPath(p.path, pPath))?.path;
         if (exact && valid.has(exact)) chosen.add(exact);
       }
-      if (chosen.size > 0) {
-        state.selectedLocalPaths = chosen;
-        state.batchPlan = null;
-      }
+      state.selectedLocalPaths = chosen;
+      state.batchPlan = null;
     }
     renderAiFilterChips();
     renderProjectChecklist();
@@ -3919,11 +4001,18 @@ async function runFullPcScan() {
       for (const line of lines) {
         const trimmed = line.trim();
         if (!trimmed) continue;
-        const msg = JSON.parse(trimmed);
+        let msg;
+        try {
+          msg = JSON.parse(trimmed);
+        } catch {
+          continue;
+        }
         if (msg.type === 'start') {
           state.activeScanId = msg.scanId;
         } else if (msg.type === 'progress') {
           renderScanProgress(msg);
+        } else if (msg.type === 'error') {
+          throw new Error(msg.error || 'Full PC scan failed.');
         } else if (msg.type === 'done') {
           finalData = msg;
         }
@@ -3931,8 +4020,17 @@ async function runFullPcScan() {
     }
 
     if (buffer.trim()) {
-      const msg = JSON.parse(buffer.trim());
-      if (msg.type === 'done') finalData = msg;
+      try {
+        const msg = JSON.parse(buffer.trim());
+        if (msg.type === 'error') throw new Error(msg.error || 'Full PC scan failed.');
+        if (msg.type === 'done') finalData = msg;
+      } catch (parseErr) {
+        if (parseErr instanceof SyntaxError) {
+          /* ignore trailing incomplete NDJSON line */
+        } else {
+          throw parseErr;
+        }
+      }
     }
 
     if (finalData) {
@@ -3975,6 +4073,8 @@ async function runFullPcScan() {
       if (state.health?.hasSubqKey && isAutoTriageEnabled() && state.localProjects.length >= 2) {
         await runAiTriage({ autoApply: true });
       }
+    } else {
+      showError(t('err.scanIncomplete'));
     }
   } catch (err) {
     showError(err.name === 'AbortError' ? t('err.cancelled') : err.message);
@@ -4017,7 +4117,7 @@ async function fetchGithubInventory({
       {
         username,
         useGhCli,
-        localProjects: []
+        localProjects: state.localProjects
       },
       { signal: ac.signal }
     );
@@ -4145,7 +4245,7 @@ async function runGhSetupSingleRepo(rawInput, { fromSetup = true } = {}) {
     const data = await apiPost('/api/discover/github-repo', {
       repoUrl,
       useGhCli: true,
-      localProjects: []
+      localProjects: state.localProjects
     });
     const repo = (data.githubRepos || [])[0];
     if (repo) {
@@ -4157,8 +4257,9 @@ async function runGhSetupSingleRepo(rawInput, { fromSetup = true } = {}) {
         publicCount: state.githubRepos.filter((r) => r.visibility === 'public').length,
         privateCount: state.githubRepos.filter((r) => r.visibility === 'private').length,
         archivedCount: state.githubRepos.filter((r) => r.archived).length,
-        syncedCount: 0,
-        githubOnlyCount: state.githubRepos.length
+        syncedCount: state.githubRepos.filter((r) => r.syncState === 'synced').length,
+        dirtyLocalCount: state.githubRepos.filter((r) => r.syncState === 'dirty_local').length,
+        githubOnlyCount: state.githubRepos.filter((r) => !r.syncState || r.syncState === 'github_only').length
       };
     }
     if (fromSetup) {
@@ -4249,18 +4350,24 @@ function mergeBatchResults(batchOutputs, lens) {
       if (edge?.from && edge?.to && !edgeMap.has(ek)) edgeMap.set(ek, edge);
     }
   }
+  const toScore = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
+  const portScores = valid.map((a) => toScore(a.portfolioScore ?? a.healthScore)).filter(Number.isFinite);
+  const healthScores = valid.map((a) => toScore(a.healthScore ?? a.portfolioScore)).filter(Number.isFinite);
+  const avgPortfolioScore = portScores.length
+    ? Math.round(portScores.reduce((acc, s) => acc + s, 0) / portScores.length)
+    : null;
+  const avgHealthScore = healthScores.length
+    ? Math.round(healthScores.reduce((acc, s) => acc + s, 0) / healthScores.length)
+    : null;
+
   const merged = {
     lens,
     summary: t('batch.mergedSummary', {
       batches: fmt(valid.length),
       projects: fmt(valid.reduce((acc, a) => acc + (a.projects?.length || 0), 0))
     }),
-    portfolioScore: Math.round(
-      valid.reduce((acc, a) => acc + (Number(a.portfolioScore) || Number(a.healthScore) || 50), 0) / Math.max(1, valid.length)
-    ),
-    healthScore: Math.round(
-      valid.reduce((acc, a) => acc + (Number(a.healthScore) || Number(a.portfolioScore) || 50), 0) / Math.max(1, valid.length)
-    ),
+    portfolioScore: avgPortfolioScore,
+    healthScore: avgHealthScore,
     projects: valid.flatMap((a) => a.projects || []),
     reusableSystems: valid.flatMap((a) => a.reusableSystems || []),
     crossRepoPatterns: valid.flatMap((a) => a.crossRepoPatterns || []),
@@ -4418,6 +4525,7 @@ async function runPortfolioBrain({
       {
         projectPaths,
         githubRepos,
+        maxTokens: BATCH_BUDGET_TOKENS,
         lens,
         language: currentLocale(),
         reasoningEffort: $('effortSelect').value
@@ -4451,7 +4559,9 @@ async function runAllBatchesSequentially({ overrideLens = null } = {}) {
   const telemetries = [];
   const timingsList = [];
   const packStatsList = [];
+  const batchSessionIds = [];
   let lastData = null;
+  let failedCount = 0;
 
   let currentBatch = 1;
   try {
@@ -4464,6 +4574,7 @@ async function runAllBatchesSequentially({ overrideLens = null } = {}) {
         {
           projectPaths: isGithub ? [] : batches[i].projects.map((p) => p.path),
           githubRepos: isGithub ? batches[i].projects.map((p) => p.fullName || p.name) : [],
+          maxTokens: BATCH_BUDGET_TOKENS,
           lens,
           language: currentLocale(),
           reasoningEffort: $('effortSelect').value
@@ -4477,25 +4588,83 @@ async function runAllBatchesSequentially({ overrideLens = null } = {}) {
       if (data.telemetry) telemetries.push(data.telemetry);
       if (data.timings) timingsList.push(data.timings);
       if (data.packStats) packStatsList.push(data.packStats);
+      if (data.sessionId) batchSessionIds.push(data.sessionId);
       lastData = data;
     }
   } catch (err) {
+    failedCount += 1;
     if (err.name === 'AbortError') {
       showError(t('err.cancelled'));
     } else {
       const localized = localizeErrorMessage(err.message);
       showError(batches.length > 1 ? `[${currentBatch}/${batches.length}] ${localized}` : localized);
     }
-  } finally {
-    setLoading(false);
   }
 
   if (outputs.length > 0 && lastData) {
-    const merged = mergeBatchResults(outputs, lens);
+    let merged = mergeBatchResults(outputs, lens);
+    if (outputs.length > 1 && failedCount === 0) {
+      try {
+        setLoading(true, t('loading.default'), ac, { keepTimer: true, progressPct: 92 });
+        const batchDigests = outputs.map((out, idx) => ({
+          batchIndex: idx + 1,
+          summary: String(out.summary || '').slice(0, 800),
+          portfolioScore: out.portfolioScore ?? out.healthScore ?? null,
+          projects: (out.projects || []).map((p) => ({
+            name: p.name,
+            path: p.path,
+            projectType: p.projectType,
+            status: p.status,
+            concept: String(p.concept || '').slice(0, 200),
+            onlineServices: p.onlineServices || [],
+            blockers: (p.blockers || []).slice(0, 4)
+          })),
+          findings: (out.findings || []).slice(0, 15).map((f) => ({
+            severity: f.severity,
+            project: f.project,
+            title: f.title,
+            file: f.file
+          })),
+          crossRepoPatterns: (out.crossRepoPatterns || []).slice(0, 10)
+        }));
+        const synthRes = await apiPost(
+          '/api/analyze/synthesize-batches',
+          {
+            batchDigests,
+            lens,
+            language: currentLocale(),
+            reasoningEffort: $('effortSelect').value
+          },
+          { signal: ac.signal }
+        );
+        const s = synthRes?.synthesis;
+        if (s && !s.parseWarning) {
+          if (s.summary) merged.summary = s.summary;
+          if (Number.isFinite(Number(s.portfolioScore))) merged.portfolioScore = Math.round(Number(s.portfolioScore));
+          if (Array.isArray(s.crossRepoPatterns) && s.crossRepoPatterns.length) {
+            merged.crossRepoPatterns = [...s.crossRepoPatterns, ...(merged.crossRepoPatterns || [])];
+          }
+          if (Array.isArray(s.duplicateGroups) && s.duplicateGroups.length) {
+            merged.duplicateGroups = [...s.duplicateGroups, ...(merged.duplicateGroups || [])];
+          }
+          if (Array.isArray(s.findings) && s.findings.length) {
+            merged.findings = [...s.findings, ...(merged.findings || [])];
+          }
+        }
+        if (synthRes?.telemetry) telemetries.push(synthRes.telemetry);
+      } catch {
+        /* keep deterministic merge fallback if synthesis pass fails */
+      }
+    }
+    setLoading(false);
+    if (failedCount > 0) {
+      merged.partialBatchWarning = true;
+    }
     const mergedTelemetry = mergeBatchTelemetry(telemetries);
     const mergedTimings = mergeBatchTimings(timingsList);
     const mergedPackStats = mergeBatchPackStats(packStatsList);
-    state.multiBatchCount = batches.length;
+    state.multiBatchCount = outputs.length;
+    state.batchSessionIds = batchSessionIds;
     state.chatHistory = [];
     applyLensAnalysisResult(lens, {
       sessionId: lastData.sessionId,
@@ -4505,15 +4674,19 @@ async function runAllBatchesSequentially({ overrideLens = null } = {}) {
       timings: mergedTimings,
       packStats: mergedPackStats
     });
-    apiPost('/api/reports/save-merged-portfolio', {
-      sessionId: lastData.sessionId,
-      lens,
-      multiBatch: true,
-      analysis: merged,
-      telemetry: mergedTelemetry,
-      timings: mergedTimings,
-      packStats: mergedPackStats
-    }).catch(() => {});
+    if (failedCount === 0) {
+      apiPost('/api/reports/save-merged-portfolio', {
+        sessionId: lastData.sessionId,
+        lens,
+        multiBatch: true,
+        analysis: merged,
+        telemetry: mergedTelemetry,
+        timings: mergedTimings,
+        packStats: mergedPackStats
+      }).catch(() => {});
+    }
+  } else {
+    setLoading(false);
   }
 }
 
@@ -5162,7 +5335,7 @@ function wireEvents() {
   $('btnStopFullScan').addEventListener('click', stopFullPcScanKeepResults);
   $('btnBrowseFolder').addEventListener('click', browseNativeFolder);
   $('btnAuditDuplicates').addEventListener('click', async () => {
-    const dupPaths = state.localProjects
+    const dupPaths = activeLocalProjects()
       .filter((p) => Boolean(p.duplicateInfo))
       .map((p) => p.path);
     if (dupPaths.length === 0) return;
@@ -5172,7 +5345,7 @@ function wireEvents() {
     renderProjectChecklist();
     persistDiscoveryState();
     await updatePackPreview();
-    await runPortfolioBrain();
+    await runPortfolioBrain({ overrideLens: 'templates' });
   });
   $('btnScanCustom').addEventListener('click', () => {
     const v = $('customRootInput').value.trim();
@@ -5434,6 +5607,16 @@ function wireEvents() {
       state.lastPackStats = p.packStats || state.lastPackStats;
       state.mapGraph = p.analysis?.graph || state.mapGraph;
       state.mapLabel = { key: 'map.portfolio', vars: {} };
+      const nestedLensAnalysis =
+        (p.lens === 'audit' || p.lens === 'launch')
+          ? (isValidObj(p.analysis?.[p.lens])
+              ? p.analysis[p.lens]
+              : (p.analysis?.lens === p.lens ? p.analysis : null))
+          : null;
+      if (nestedLensAnalysis) {
+        state.xrayAnalysis = nestedLensAnalysis;
+        state.xrayProjectName = t(`lens.${p.lens}`);
+      }
     }
     if (latest?.xrayHistory && isValidObj(latest.xrayHistory)) {
       for (const rec of Object.values(latest.xrayHistory)) rememberXrayResult(rec);
@@ -5441,7 +5624,11 @@ function wireEvents() {
     if (latest?.hasXray && latest.xray) {
       rememberXrayResult(latest.xray);
     }
-    if (latest?.hasXray && serverXrayOverridesLocal && xrayIsFreshForScan) {
+    const portfolioHasNewerLensXray =
+      (latest?.portfolio?.lens === 'audit' || latest?.portfolio?.lens === 'launch') &&
+      portSavedMs > xraySavedMs &&
+      Boolean(state.xrayAnalysis);
+    if (latest?.hasXray && serverXrayOverridesLocal && xrayIsFreshForScan && !portfolioHasNewerLensXray) {
       const x = latest.xray;
       state.xrayAnalysis = x.analysis || null;
       state.xrayProjectName = x.project?.name || state.xrayProjectName || 'Repository';

@@ -8,6 +8,7 @@ import { inspectLocalProject } from './discovery.js';
 const execFileAsync = promisify(execFile);
 
 export const CLONE_CACHE_DIR = path.join(ROOT_DIR, '.repoatlas-cache', 'clones');
+const inFlightClones = new Map();
 
 /**
  * Safely check if GitHub CLI (gh) is authenticated and return an in-memory token.
@@ -20,6 +21,19 @@ export function getGhCliToken() {
       stdio: ['ignore', 'pipe', 'ignore']
     }).trim();
     return token || '';
+  } catch {
+    return '';
+  }
+}
+
+export async function getGhCliTokenAsync() {
+  try {
+    const { stdout } = await execFileAsync('gh', ['auth', 'token'], {
+      timeout: 3000,
+      encoding: 'utf8',
+      windowsHide: true
+    });
+    return String(stdout || '').trim();
   } catch {
     return '';
   }
@@ -80,7 +94,7 @@ export async function fetchGithubRepos({ token = '', username = '', useGhCli = t
   let authSource = effectiveToken ? 'token' : 'none';
 
   if (!effectiveToken && useGhCli && !username?.trim()) {
-    effectiveToken = getGhCliToken();
+    effectiveToken = await getGhCliTokenAsync();
     if (effectiveToken) authSource = 'gh_cli';
   }
 
@@ -167,7 +181,7 @@ export async function fetchSingleGithubRepo({ repoInput, token = '', useGhCli = 
   let authSource = effectiveToken ? 'token' : 'public';
 
   if (!effectiveToken && useGhCli) {
-    const cliTok = getGhCliToken();
+    const cliTok = await getGhCliTokenAsync();
     if (cliTok) {
       effectiveToken = cliTok;
       authSource = 'gh_cli';
@@ -259,13 +273,13 @@ export function reconcileWithLocal(githubRepos = [], localProjects = []) {
 function buildGitAuthEnv(token) {
   const env = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
   delete env.SUBQ_API_KEY;
+  delete env.GITHUB_TOKEN;
+  delete env.GH_TOKEN;
   if (token) {
     const basic = Buffer.from(`x-access-token:${token}`, 'utf8').toString('base64');
     env.GIT_CONFIG_COUNT = '1';
     env.GIT_CONFIG_KEY_0 = 'http.https://github.com/.extraheader';
     env.GIT_CONFIG_VALUE_0 = `AUTHORIZATION: basic ${basic}`;
-  } else {
-    delete env.GITHUB_TOKEN;
   }
   return env;
 }
@@ -281,7 +295,7 @@ export async function cloneGithubRepos(
 ) {
   const resolvedCacheRoot = path.resolve(cacheDir);
   await fs.mkdir(resolvedCacheRoot, { recursive: true });
-  const effectiveToken = token?.trim() || getGhCliToken();
+  const effectiveToken = token?.trim() || (await getGhCliTokenAsync());
   const gitEnv = buildGitAuthEnv(effectiveToken);
 
   const validRepos = [];
@@ -320,78 +334,114 @@ export async function cloneGithubRepos(
         throw new Error(`Unsafe clone cache target rejected for ${fullName}.`);
       }
 
-      const exists = await fs
-        .stat(path.join(targetDir, '.git'))
-        .then((s) => s.isDirectory())
-        .catch(() => false);
+      const syncSingleRepo = async () => {
+        let exists = await fs
+          .stat(path.join(targetDir, '.git'))
+          .then((s) => s.isDirectory())
+          .catch(() => false);
 
-      onProgress?.({
-        current: completedCount + 1,
-        total: validRepos.length,
-        repo: fullName,
-        action: exists ? 'refresh' : 'clone'
-      });
-
-      if (!exists) {
-        await fs.rm(targetDir, { recursive: true, force: true }).catch(() => {});
-        try {
-          const cloneArgs = [
-            'clone',
-            '--depth',
-            '1',
-            '--single-branch',
-            '--no-recurse-submodules',
-            '-c',
-            'protocol.file.allow=never',
-            '-c',
-            'core.hooksPath='
-          ];
-          if (process.platform === 'win32') {
-            cloneArgs.push('-c', 'core.longpaths=true');
-          }
-          cloneArgs.push('--', cloneUrl, targetDir);
-          await execFileAsync('git', cloneArgs, {
-            timeout: 180_000,
-            env: gitEnv,
-            signal: signal || undefined
-          });
-        } catch (err) {
-          if (signal?.aborted || err?.name === 'AbortError') throw err;
-          if (err?.code === 'ENOENT') {
-            throw new Error('Git CLI is not installed or not in PATH.');
-          }
-          if (err?.killed || /timed out|ETIMEDOUT/i.test(String(err?.message || ''))) {
-            throw new Error(`GitHub clone timed out for ${fullName}.`);
-          }
-          throw err;
+        if (exists) {
+          const validTree = await execFileAsync(
+            'git',
+            ['-c', 'protocol.file.allow=never', '-c', 'core.hooksPath=', '-c', 'core.fsmonitor=false', 'rev-parse', '--is-inside-work-tree'],
+            { cwd: targetDir, timeout: 5_000, env: gitEnv, windowsHide: true }
+          )
+            .then(({ stdout }) => String(stdout || '').trim() === 'true')
+            .catch(() => false);
+          if (!validTree) exists = false;
         }
-      } else {
-        // Warm cache: skip git fetch if refreshed within the last 10 minutes
-        const headStat = await fs
-          .stat(path.join(targetDir, '.git', 'FETCH_HEAD'))
-          .catch(() => fs.stat(path.join(targetDir, '.git', 'HEAD')).catch(() => null));
-        const isWarm = Boolean(headStat && Date.now() - headStat.mtimeMs < 10 * 60 * 1000);
-        if (!isWarm) {
-          // Refresh cached shallow clone gracefully; keep existing clone on offline/network error
+
+        onProgress?.({
+          current: completedCount + 1,
+          total: validRepos.length,
+          repo: fullName,
+          action: exists ? 'refresh' : 'clone'
+        });
+
+        if (!exists) {
+          await fs.rm(targetDir, { recursive: true, force: true }).catch(() => {});
           try {
-            await execFileAsync('git', ['fetch', '--depth', '1', 'origin'], {
-              cwd: targetDir,
-              timeout: 30_000,
+            const cloneArgs = [
+              'clone',
+              '--depth',
+              '1',
+              '--single-branch',
+              '--no-recurse-submodules',
+              '-c',
+              'protocol.file.allow=never',
+              '-c',
+              'core.hooksPath=',
+              '-c',
+              'core.fsmonitor=false'
+            ];
+            if (process.platform === 'win32') {
+              cloneArgs.push('-c', 'core.longpaths=true');
+            }
+            cloneArgs.push('--', cloneUrl, targetDir);
+            await execFileAsync('git', cloneArgs, {
+              timeout: 180_000,
               env: gitEnv,
-              signal: signal || undefined
-            });
-            await execFileAsync('git', ['reset', '--hard', 'FETCH_HEAD'], {
-              cwd: targetDir,
-              timeout: 5_000,
-              env: gitEnv,
+              windowsHide: true,
               signal: signal || undefined
             });
           } catch (err) {
             if (signal?.aborted || err?.name === 'AbortError') throw err;
-            // offline fallback to cached copy
+            if (err?.code === 'ENOENT') {
+              throw new Error('Git CLI is not installed or not in PATH.');
+            }
+            if (err?.killed || /timed out|ETIMEDOUT/i.test(String(err?.message || ''))) {
+              throw new Error(`GitHub clone timed out for ${fullName}.`);
+            }
+            throw err;
+          }
+        } else {
+          // Warm cache: skip git fetch if refreshed within the last 10 minutes
+          const headStat = await fs
+            .stat(path.join(targetDir, '.git', 'FETCH_HEAD'))
+            .catch(() => fs.stat(path.join(targetDir, '.git', 'HEAD')).catch(() => null));
+          const isWarm = Boolean(headStat && Date.now() - headStat.mtimeMs < 10 * 60 * 1000);
+          if (!isWarm) {
+            try {
+              await execFileAsync(
+                'git',
+                ['-c', 'protocol.file.allow=never', '-c', 'core.hooksPath=', '-c', 'core.fsmonitor=false', 'fetch', '--depth', '1', 'origin'],
+                {
+                  cwd: targetDir,
+                  timeout: 30_000,
+                  env: gitEnv,
+                  windowsHide: true,
+                  signal: signal || undefined
+                }
+              );
+              await execFileAsync(
+                'git',
+                ['-c', 'protocol.file.allow=never', '-c', 'core.hooksPath=', '-c', 'core.fsmonitor=false', 'reset', '--hard', 'FETCH_HEAD'],
+                {
+                  cwd: targetDir,
+                  timeout: 5_000,
+                  env: gitEnv,
+                  windowsHide: true,
+                  signal: signal || undefined
+                }
+              );
+            } catch (err) {
+              if (signal?.aborted || err?.name === 'AbortError') throw err;
+              // offline fallback to cached copy
+            }
           }
         }
+        return exists;
+      };
+
+      const lockKey = targetDir.toLowerCase();
+      let p = inFlightClones.get(lockKey);
+      if (!p) {
+        p = syncSingleRepo().finally(() => {
+          inFlightClones.delete(lockKey);
+        });
+        inFlightClones.set(lockKey, p);
       }
+      const exists = await p;
 
       if (signal?.aborted) {
         const err = new Error('Request cancelled.');

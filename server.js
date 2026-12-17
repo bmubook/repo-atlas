@@ -29,18 +29,20 @@ import {
 import {
   CLONE_CACHE_DIR,
   getGhCliToken,
+  getGhCliTokenAsync,
   isValidGithubFullName,
   fetchGithubRepos,
   fetchSingleGithubRepo,
   reconcileWithLocal,
   cloneGithubRepos
 } from './src/github.js';
-import { packProjects, redactSecrets } from './src/packer.js';
+import { packProjects, redactSecrets, isUncPath, planContextBatches } from './src/packer.js';
 import {
   SAVANT_MODEL,
   testSavantConnection,
   analyzePortfolio,
   runCachedLens,
+  synthesizeBatches,
   inspectSingleRepo,
   chatWithContext,
   generatePatch,
@@ -59,13 +61,25 @@ const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 const REPORTS_DIR = path.join(ROOT_DIR, 'reports');
 const DEFAULT_EXPORTS_DIR = path.join(ROOT_DIR, 'exported-templates');
 
+const reportWriteQueues = new Map();
+
+async function atomicWriteFile(fullPath, content) {
+  const dir = path.dirname(fullPath);
+  await fs.mkdir(dir, { recursive: true });
+  const tmpPath = `${fullPath}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  await fs.writeFile(tmpPath, content, 'utf8');
+  await fs.rename(tmpPath, fullPath);
+}
+
 async function persistLatestReport(reportsDir, filename, payload) {
-  try {
-    await fs.mkdir(reportsDir, { recursive: true });
-    await fs.writeFile(path.join(reportsDir, filename), JSON.stringify(payload, null, 2), 'utf8');
-  } catch {
+  const fullPath = path.join(reportsDir, filename);
+  const run = () => atomicWriteFile(fullPath, JSON.stringify(payload, null, 2));
+  const prev = reportWriteQueues.get(fullPath) || Promise.resolve();
+  const next = prev.then(run, run).catch(() => {
     /* non-blocking */
-  }
+  });
+  reportWriteQueues.set(fullPath, next);
+  return next;
 }
 
 function xrayHistoryKey(project) {
@@ -110,15 +124,18 @@ function resolveVerifiedLocalTarget(session, targetProject, requestedPath) {
       ? [session.projectMeta]
       : [];
   const reqKey = requestedPath ? localPathKey(String(requestedPath)) : '';
-  const hasExplicitTarget = Boolean(reqKey || (targetProject && String(targetProject).trim()));
+  const targetLower = String(targetProject || '').trim().toLowerCase();
+  const hasExplicitTarget = Boolean(reqKey || targetLower);
   const match =
     metas.find((p) => p?.path && reqKey && localPathKey(p.path) === reqKey) ||
-    metas.find((p) => p?.name && targetProject && p.name.toLowerCase() === String(targetProject).trim().toLowerCase()) ||
+    metas.find((p) => {
+      if (!p || !targetLower) return false;
+      const pn = String(p.name || '').trim().toLowerCase();
+      const pf = String(p.fullName || p.githubSlug || '').trim().toLowerCase();
+      return pn === targetLower || pf === targetLower;
+    }) ||
     (!hasExplicitTarget && metas.length === 1 ? metas[0] : null);
   if (!match?.path) return '';
-  if (match.source === 'github' || isInsideDir(CLONE_CACHE_DIR, normalizeLocalPath(match.path))) {
-    return '';
-  }
   return normalizeLocalPath(match.path);
 }
 
@@ -128,7 +145,7 @@ async function assertSafeLocalDirAndPatchFiles(targetDir, files = []) {
     err.statusCode = 400;
     throw err;
   }
-  if (targetDir.startsWith('\\\\') || !path.isAbsolute(targetDir)) {
+  if (isUncPath(targetDir) || !path.isAbsolute(targetDir)) {
     const err = new Error('Target path must be an absolute local directory.');
     err.statusCode = 400;
     throw err;
@@ -168,6 +185,12 @@ async function assertSafeLocalDirAndPatchFiles(targetDir, files = []) {
 function runGitApplyCheck(realRoot, patchText, { recount = false, ignoreSpace = false } = {}) {
   return new Promise((resolve) => {
     const args = [
+      '-c',
+      'protocol.file.allow=never',
+      '-c',
+      'core.hooksPath=',
+      '-c',
+      'core.fsmonitor=false',
       'apply',
       '--check',
       ...(recount ? ['--recount'] : []),
@@ -178,6 +201,7 @@ function runGitApplyCheck(realRoot, patchText, { recount = false, ignoreSpace = 
     const gitEnv = { ...process.env, GIT_CEILING_DIRECTORIES: path.dirname(realRoot) };
     delete gitEnv.SUBQ_API_KEY;
     delete gitEnv.GITHUB_TOKEN;
+    delete gitEnv.GH_TOKEN;
     const child = spawn('git', args, {
       cwd: realRoot,
       env: gitEnv,
@@ -207,7 +231,8 @@ function runGitApplyCheck(realRoot, patchText, { recount = false, ignoreSpace = 
       clearTimeout(timer);
       resolve({ ok: code === 0, exitCode: code ?? 1, stdout: stdout.trim(), stderr: stderr.trim() });
     });
-    child.stdin.end(patchText, 'utf8');
+    const safePatchText = patchText.endsWith('\n') ? patchText : `${patchText}\n`;
+    child.stdin.end(safePatchText, 'utf8');
   });
 }
 
@@ -405,7 +430,7 @@ export function createServer({
   reportsDir = REPORTS_DIR,
   exportsDir = DEFAULT_EXPORTS_DIR
 } = {}) {
-  const sessions = new Map(); // LRU up to 5 sessions
+  const sessions = new Map(); // LRU up to 12 sessions
   const activeScans = new Map(); // scanId -> AbortController
   const runtimeKeys = {
     subqApiKey: '',
@@ -419,7 +444,7 @@ export function createServer({
       sessions.delete(sessionId);
     }
     sessions.set(sessionId, value);
-    if (sessions.size > 5) {
+    if (sessions.size > 12) {
       const oldestKey = sessions.keys().next().value;
       sessions.delete(oldestKey);
     }
@@ -494,13 +519,14 @@ export function createServer({
 
       if (req.method === 'GET' && pathname === '/api/health') {
         const cfg = await resolveEffectiveKeys();
-        const ghToken = getGhCliToken();
+        const ghToken = await getGhCliTokenAsync();
         const [suggestedRoots, drives] = await Promise.all([
           getSuggestedRoots(),
           getAvailableDrives()
         ]);
         return sendJson(res, 200, {
           ok: true,
+          platform: process.platform,
           model: SAVANT_MODEL,
           hasSubqKey: cfg.hasSubqKey,
           subqKeyMasked: cfg.subqKeyMasked,
@@ -832,6 +858,15 @@ export function createServer({
         return sendJson(res, 200, { ...stats, unclonedGithubCount });
       }
 
+      if (req.method === 'POST' && pathname === '/api/pack/plan') {
+        const body = await readJsonBody(req);
+        const list = Array.isArray(body.projects) ? body.projects : [];
+        const plan = planContextBatches(list, {
+          budgetTokens: Number(body.budgetTokens) || 3_500_000
+        });
+        return sendJson(res, 200, plan);
+      }
+
       if (req.method === 'POST' && pathname === '/api/snap-gate') {
         const body = await readJsonBody(req);
         const cfg = await resolveEffectiveKeys();
@@ -906,7 +941,7 @@ export function createServer({
 
           detectProjectDuplicates(projects, []);
 
-          let budget = Math.min(Number(body.maxTokens) || 3_000_000, 3_200_000);
+          let budget = Math.min(Number(body.maxTokens) || 3_500_000, 3_600_000);
           let packed;
           let sessionId;
           let result;
@@ -925,7 +960,7 @@ export function createServer({
             packed = await packProjects(projects, {
               maxTokens: budget,
               mode: 'portfolio',
-              includeLineNumbers: false
+              includeLineNumbers: attempt === 0 ? 'auto' : false
             });
             packMs += Date.now() - tPackStart;
             sessionId = `repoatlas-portfolio-${packed.contextHash.slice(0, 12)}-${crypto.randomBytes(4).toString('hex')}`;
@@ -940,7 +975,7 @@ export function createServer({
                 maxAttempts: 3,
                 cloneMs,
                 packMs,
-                timeoutSec: 600
+                timeoutSec: 360
               });
             }
             const tSavantStart = Date.now();
@@ -951,6 +986,7 @@ export function createServer({
                 lens: body.lens || 'catalog',
                 language: body.language || 'en',
                 reasoningEffort: body.reasoningEffort || 'low',
+                includeLineNumbers: Boolean(packed.includedLineNumbers),
                 sessionId,
                 apiKey,
                 onChunk: wantStream
@@ -962,7 +998,7 @@ export function createServer({
               break;
             } catch (err) {
               const isRetryableTimeout =
-                !reqAbort.signal.aborted && /timed out|aborted/i.test(String(err?.message || ''));
+                !reqAbort.signal.aborted && /timed out|stalled|ceiling|aborted/i.test(String(err?.message || ''));
               if ((isContextWindowError(err) || isRetryableTimeout) && attempt < 2) {
                 budget = Math.max(250_000, Math.floor(budget * 0.55));
                 if (wantStream) {
@@ -1046,6 +1082,7 @@ export function createServer({
           lens: body.lens || 'templates',
           language: body.language || 'en',
           reasoningEffort: body.reasoningEffort || 'low',
+          includeLineNumbers: Boolean(session.packStats?.includedLineNumbers),
           sessionId: session.sessionId,
           apiKey,
           signal: reqAbort.signal
@@ -1094,10 +1131,29 @@ export function createServer({
         return sendJson(res, 200, lensPayload);
       }
 
+      if (req.method === 'POST' && pathname === '/api/analyze/synthesize-batches') {
+        const body = await readJsonBody(req);
+        const cfg = await resolveEffectiveKeys();
+        const apiKey = (body.subqApiKey && String(body.subqApiKey).trim()) || cfg.subqApiKey;
+        const batchDigests = Array.isArray(body.batchDigests) ? body.batchDigests : [];
+        if (batchDigests.length < 2) {
+          return sendJson(res, 400, { error: 'At least two batch digests are required for synthesis.' });
+        }
+        const out = await synthesizeBatches({
+          batchDigests,
+          lens: body.lens || 'catalog',
+          language: body.language || 'en',
+          reasoningEffort: body.reasoningEffort || 'low',
+          apiKey,
+          signal: reqAbort.signal
+        });
+        return sendJson(res, 200, { ok: true, ...out });
+      }
+
       if (req.method === 'POST' && pathname === '/api/templates/export') {
         const body = await readJsonBody(req);
         const result = await exportReusableTemplate({ ...body, outputBaseDir: exportsDir });
-        if (body.openFolder !== false) {
+        if (body.openFolder === true) {
           await openFolderInExplorer(result.exportDir).catch(() => {});
         }
         return sendJson(res, 200, result);
@@ -1116,16 +1172,16 @@ export function createServer({
         let jsonPath = null;
         if (typeof body.markdown === 'string' && body.markdown.trim()) {
           mdPath = path.join(baseDir, `${rawTitle}-${stamp}.md`);
-          await fs.writeFile(mdPath, body.markdown, 'utf8');
-          await fs.writeFile(path.join(baseDir, 'latest-report.md'), body.markdown, 'utf8');
+          await atomicWriteFile(mdPath, body.markdown);
+          await atomicWriteFile(path.join(baseDir, 'latest-report.md'), body.markdown);
         }
         if (body.jsonData !== undefined) {
           jsonPath = path.join(baseDir, `${rawTitle}-${stamp}.json`);
           const jsonText = typeof body.jsonData === 'string' ? body.jsonData : JSON.stringify(body.jsonData, null, 2);
-          await fs.writeFile(jsonPath, jsonText, 'utf8');
-          await fs.writeFile(path.join(baseDir, 'latest-report.json'), jsonText, 'utf8');
+          await atomicWriteFile(jsonPath, jsonText);
+          await atomicWriteFile(path.join(baseDir, 'latest-report.json'), jsonText);
         }
-        if (body.openFolder !== false) {
+        if (body.openFolder === true) {
           await openFolderInExplorer(baseDir).catch(() => {});
         }
         return sendJson(res, 200, { ok: true, dir: baseDir, mdPath, jsonPath });
@@ -1270,7 +1326,7 @@ export function createServer({
           const cloneMs = body.githubRepo ? Date.now() - tCloneStart : 0;
 
           const targetProject = projects[0];
-          let budget = Math.min(Number(body.maxTokens) || 600_000, 3_200_000);
+          let budget = Math.min(Number(body.maxTokens) || 2_000_000, 3_500_000);
           let packed;
           let sessionId;
           let result;
@@ -1306,7 +1362,7 @@ export function createServer({
                 maxAttempts: 3,
                 cloneMs,
                 packMs,
-                timeoutSec: 600
+                timeoutSec: 240
               });
             }
             const tSavantStart = Date.now();
@@ -1327,7 +1383,7 @@ export function createServer({
               break;
             } catch (err) {
               const isRetryableTimeout =
-                !reqAbort.signal.aborted && /timed out|aborted/i.test(String(err?.message || ''));
+                !reqAbort.signal.aborted && /timed out|stalled|ceiling|aborted/i.test(String(err?.message || ''));
               if ((isContextWindowError(err) || isRetryableTimeout) && attempt < 2) {
                 budget = Math.max(250_000, Math.floor(budget * 0.55));
                 if (wantStream) {
@@ -1490,9 +1546,10 @@ export function createServer({
                 if (!realFile || !isInsideDir(realRoot, realFile)) continue;
                 const diskRaw = await fs.readFile(realFile, 'utf8').catch(() => '');
                 if (diskRaw) {
-                  let excerpt = diskRaw.slice(0, 14_000);
-                  if (targetLine > 0 && diskRaw.length > 14_000) {
-                    const lines = diskRaw.split(/\r?\n/);
+                  const cleanedDisk = redactSecrets(diskRaw).cleaned;
+                  let excerpt = cleanedDisk.slice(0, 14_000);
+                  if (targetLine > 0 && cleanedDisk.length > 14_000) {
+                    const lines = cleanedDisk.split(/\r?\n/);
                     const start = Math.max(0, targetLine - 80);
                     const end = Math.min(lines.length, targetLine + 120);
                     excerpt = lines.slice(start, end).join('\n');
@@ -1745,7 +1802,7 @@ export async function startServer({ port = null, open = false, appMode = false }
     }
   }
 
-  const url = `http://localhost:${boundPort}`;
+  const url = `http://127.0.0.1:${boundPort}`;
   console.log(`RepoAtlas running at ${url} (Model: ${SAVANT_MODEL})`);
   if (open || appMode) {
     await openDashboardInBrowser(url, { appMode });

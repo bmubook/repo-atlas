@@ -31,6 +31,7 @@ export default {
   'gate.step1': '1. مفتاح SubQ API',
   'gate.step2': '2. مصدر المشاريع',
   'gate.step3': '3. الفحص والتحليل',
+  'gate.stepsAria': 'خطوات الإعداد',
   'gate.title': 'اربط مفتاح SubQ Savant API للبدء',
   'gate.desc':
     'يعمل RepoAtlas على نافذة سياق SubQ Savant 1.4 البالغة 4 ملايين توكن. أضف مفتاح SUBQ_API_KEY الخاص بك أولاً — سنختبر الاتصال قبل فتح مساحة العمل.',
@@ -186,7 +187,7 @@ export default {
   'gauge.unclonedGh': ' (+{n} مستودع GitHub غير مستنسخ سيُحسب عند التشغيل)',
   'gauge.redacted': '{n} أسرار محمية',
   'batch.overLimit': 'الحجم {tokens} توكن يتجاوز حد الدفعة (3.5M) — سيُقسَّم تلقائياً إلى {count} دفعات عند التشغيل (أو خصّص الدفعات الآن).',
-  'batch.autoSplit': 'تقسيم تلقائي (4M)',
+  'batch.autoSplit': 'تقسيم تلقائي (≤ 3.5M)',
   'batch.planTitle': 'الدفعات التلقائية للسياق ({n})',
   'batch.runAll': 'تشغيل كل الدفعات ودمج التقرير',
   'batch.itemLabel': 'دفعة {i} · {projects} مشروع · {tokens} توكن ({pct}٪)',
@@ -232,7 +233,7 @@ export default {
   'status.incomplete': 'قيد التطوير',
   'status.dead': 'مهمل',
   'status.archived': 'مؤرشف',
-  'warn.parseFallback': 'تنبيه: لم يكتمل رد JSON الهيكلي من Savant 1.4 — أعد تشغيل الفحص بعمق «سريع» أو عبر الكاش للحصول على الدرجات الفعلية.',
+  'warn.parseFallback': 'تنبيه: أعاد Savant 1.4 رداً غير مكتمل بدل JSON القياسي — أعد تشغيل الفحص بعمق «سريع» أو عبر الكاش للحصول على الدرجات الفعلية؛ يظهر الملخص البديل أدناه.',
 
   'welcome.title': 'مرحباً بك في RepoAtlas',
   'welcome.desc': 'اكتشف مشاريعك المحلية أو مستودعات GitHub، ثم أدخلها جميعاً في طلب واحد إلى SubQ Savant 1.4.',
@@ -329,7 +330,6 @@ export default {
   'telemetry.timingLocal': 'التعبئة {pack}ث · Savant {savant}ث · الإجمالي {total}ث',
 
   'warn.truncated': 'تنبيه: تم استبعاد {n} ملف منخفض الأولوية لتجاوزه ميزانية 3.5 مليون توكن.',
-  'warn.parseFallback': 'أعاد Savant رداً غير مهيكل بدل JSON القياسي؛ يظهر ملخص بديل أدناه.',
   'warn.rawOutput': 'عرض رد Savant الخام',
 
   'gh.summary': 'الإجمالي {total} · عام {pub} · خاص {priv} · مؤرشف {arch} · متزامن {synced} · GitHub فقط {ghonly}',
@@ -455,12 +455,14 @@ export default {
   'patch.dryRunPassRecount': '✓ نجح الفحص الآمن مع ‎--recount على {n} ملف(ات).',
   'patch.dryRunFail': '✕ تعارض في الفحص التجريبي: {err}',
   'patch.dryRunReadOnlyHint': 'يستخدم الفحص التجريبي الأمر القرائي `git apply --check` فقط — لن يتم تعديل أي ملف على جهازك تلقائياً.',
+  'patch.diffAria': 'معاينة الرقعة الموحدة (git diff)',
+  'gauge.redactedAria': 'عدد الأسرار المنقّحة محلياً',
   'patch.filesAffected': 'الملفات المتأثرة: {files}',
   'patch.notesTitle': 'ملاحظات التكامل',
   'patch.telemetry': '{model} · من الكاش: {cached} توكن · الإدخال: {prompt} · الإخراج: {output} · التكلفة: ${cost} (أرخص {x}×)',
   'patch.noTarget': 'اختر أو حمّل مستودعاً هدفاً أولاً.',
   'patch.invalidDiff': 'تنبيه صيغة الرقعة: {err}',
-  'snap.runBtn': 'بوابة القرار الفورية Snap 1.3 (~136ms)',
+  'snap.runBtn': 'بوابة القرار الفورية Snap 1.3',
   'snap.running': 'جارٍ تشغيل بوابة القرار الفورية عبر SubQ Snap 1.3…',
   'snap.title': 'بوابة القرار الفورية — SubQ Snap 1.3',
   'snap.stats': 'تم تقييم {count} مستودع(ات) · المتوسط: {avgMs}ms/مستودع · الإجمالي: {wallMs}ms · المدخل: {tokens} توكن · التكلفة: ${cost}',
@@ -480,5 +482,9 @@ export default {
   'snap.action.ship_now': 'أطلق الآن',
   'snap.action.fix_blockers': 'أصلح المعوقات',
   'snap.action.salvage_and_archive': 'استخلص الوحدات وأرشف',
-  'snap.action.refactor_first': 'أعد الهيكلة أولاً'
+  'snap.action.refactor_first': 'أعد الهيكلة أولاً',
+  'disc.searchAria': 'ابحث في المشاريع المحلية',
+  'warn.partialBatch': 'تنبيه: تعثرت بعض الدفعات أثناء التشغيل المقسّم؛ تُعرض نتائج الدفعات المكتملة فقط.',
+  'err.scanIncomplete': 'انقطع بث فحص الأقراص قبل اكتمال النتيجة.',
+  'board.viewToggleAria': 'كثافة عرض البطاقات'
 };

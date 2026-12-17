@@ -508,11 +508,23 @@ function safeChildEnv(extra = {}) {
   const env = { ...process.env, ...extra };
   delete env.SUBQ_API_KEY;
   delete env.GITHUB_TOKEN;
+  delete env.GH_TOKEN;
   return env;
 }
 
-function isUncPath(p) {
-  return typeof p === 'string' && (/^\\\\/.test(p) || /^\/\//.test(p));
+export function isUncPath(p) {
+  if (typeof p !== 'string') return false;
+  const trimmed = p.trim();
+  return /^\\\\/.test(trimmed) || /^\/\//.test(trimmed);
+}
+
+async function isNonSymlinkDirectory(dirPath) {
+  try {
+    const lst = await fs.lstat(dirPath);
+    return !lst.isSymbolicLink() && lst.isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 async function runGitAsync(cwd, args) {
@@ -936,10 +948,13 @@ export async function inspectLocalProject(
   sourceLabel = 'local',
   { extraAiTools = [], confidence = 'confirmed', maxWalkFiles = 2500, skipGit = false } = {}
 ) {
-  if (process.platform === 'win32' && isUncPath(projectDir)) {
+  if (isUncPath(projectDir)) {
     throw new Error('Network UNC paths are not supported for local inspection.');
   }
   const resolved = normalizeLocalPath(projectDir);
+  if (!(await isNonSymlinkDirectory(resolved))) {
+    throw new Error('Target project path must be an existing non-symlink directory.');
+  }
   const defaultGit = {
     isGit: false,
     isGithubLinked: false,
@@ -1074,7 +1089,7 @@ export async function openFolderInExplorer(dirPath) {
   if (!dirPath || typeof dirPath !== 'string') {
     throw new Error('Folder path is required.');
   }
-  if (process.platform === 'win32' && isUncPath(dirPath)) {
+  if (isUncPath(dirPath)) {
     throw new Error('Network UNC paths cannot be opened in Explorer.');
   }
   const resolved = path.resolve(dirPath);
@@ -1461,11 +1476,12 @@ export async function getSuggestedRoots() {
  * Discover local projects across an array of explicit root directories.
  */
 export async function discoverLocalProjects(roots = []) {
-  const uniqueRoots = Array.from(new Set(roots.map((r) => path.resolve(r))));
+  const safeRoots = (roots || []).filter((r) => typeof r === 'string' && r.trim() && !isUncPath(r));
+  const uniqueRoots = Array.from(new Set(safeRoots.map((r) => path.resolve(r))));
   const discovered = new Map();
 
   for (const root of uniqueRoots) {
-    if (!(await isDirectory(root))) continue;
+    if (!(await isNonSymlinkDirectory(root))) continue;
 
     const entries = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
     const subdirs = entries.filter(
@@ -1507,8 +1523,12 @@ export async function discoverLocalProjects(roots = []) {
     }
 
     if (rootIsDirectProject) {
-      const proj = await inspectLocalProject(root, root.includes('demo-workspace') ? 'demo' : 'local');
-      discovered.set(normKey(proj.path), proj);
+      try {
+        const proj = await inspectLocalProject(root, root.includes('demo-workspace') ? 'demo' : 'local');
+        discovered.set(normKey(proj.path), proj);
+      } catch {
+        /* skip unreadable/symlink/UNC entry */
+      }
       continue;
     }
 
@@ -1516,11 +1536,15 @@ export async function discoverLocalProjects(roots = []) {
       const subPath = path.join(root, sub.name);
       if (await isGitLinkedWorktree(subPath)) continue;
       if (await looksLikeProjectDir(subPath)) {
-        const proj = await inspectLocalProject(
-          subPath,
-          root.includes('demo-workspace') ? 'demo' : 'local'
-        );
-        discovered.set(normKey(proj.path), proj);
+        try {
+          const proj = await inspectLocalProject(
+            subPath,
+            root.includes('demo-workspace') ? 'demo' : 'local'
+          );
+          discovered.set(normKey(proj.path), proj);
+        } catch {
+          /* skip unreadable/symlink/UNC entry */
+        }
       }
     }
   }
@@ -1951,16 +1975,21 @@ export async function discoverFromAppRegistries() {
 
   const results = [];
   for (const entry of registryMap.values()) {
+    if (isUncPath(entry.path)) continue;
     if (hasIgnoredPathSegment(entry.path)) continue;
     if (await isGitLinkedWorktree(entry.path)) continue;
-    if (!(await isDirectory(entry.path))) continue;
+    if (!(await isNonSymlinkDirectory(entry.path))) continue;
     if (!(await looksLikeProjectDir(entry.path))) continue;
-    const proj = await inspectLocalProject(entry.path, 'app-registry', {
-      extraAiTools: Array.from(entry.tools),
-      confidence: 'confirmed',
-      maxWalkFiles: 2500
-    });
-    results.push(proj);
+    try {
+      const proj = await inspectLocalProject(entry.path, 'app-registry', {
+        extraAiTools: Array.from(entry.tools),
+        confidence: 'confirmed',
+        maxWalkFiles: 2500
+      });
+      results.push(proj);
+    } catch {
+      /* skip symlink/UNC/unreadable entries cleanly */
+    }
   }
 
   return pruneNestedChildProjects(results);
@@ -2016,9 +2045,16 @@ export async function scanAllDrives({
   githubRepos = []
 } = {}) {
   const startedAt = Date.now();
-  const targetDrives = Array.isArray(drives) && drives.length > 0
-    ? drives
-    : await getAvailableDrives();
+  let targetDrives = [];
+  if (Array.isArray(drives) && drives.length > 0) {
+    for (const d of drives) {
+      if (typeof d !== 'string' || !d.trim() || isUncPath(d)) continue;
+      const resolvedD = path.resolve(d.trim());
+      if (await isNonSymlinkDirectory(resolvedD)) targetDrives.push(resolvedD);
+    }
+  } else {
+    targetDrives = await getAvailableDrives();
+  }
 
   const driveStates = targetDrives.map((d) => ({
     drive: d,
@@ -2133,19 +2169,27 @@ export async function scanAllDrives({
         } else {
           const cls = await inspectDirClassification(dir);
           if (cls.kind === 'confirmed') {
-            const proj = await inspectLocalProject(dir, 'pc-scan', {
-              confidence: 'confirmed',
-              maxWalkFiles: 1500
-            });
-            if (confirmedMap.size < 250) {
-              confirmedMap.set(key, proj);
-              st.foundConfirmed += 1;
+            try {
+              const proj = await inspectLocalProject(dir, 'pc-scan', {
+                confidence: 'confirmed',
+                maxWalkFiles: 1500
+              });
+              if (confirmedMap.size < 250) {
+                confirmedMap.set(key, proj);
+                st.foundConfirmed += 1;
+              }
+            } catch {
+              /* skip symlink/unreadable project */
             }
             descend = !cls.stopDescend;
           } else if (cls.kind === 'possible' && !possibleMap.has(key) && possibleMap.size < 120) {
-            const proj = await inspectPossibleFolderFast(dir);
-            possibleMap.set(key, proj);
-            st.foundPossible += 1;
+            try {
+              const proj = await inspectPossibleFolderFast(dir);
+              possibleMap.set(key, proj);
+              st.foundPossible += 1;
+            } catch {
+              /* skip unreadable folder */
+            }
           }
         }
       }
@@ -2211,9 +2255,12 @@ export async function inspectProjectBreakdown(
   if (!projectDir || typeof projectDir !== 'string') {
     throw new Error('Project path is required.');
   }
+  if (isUncPath(projectDir)) {
+    throw new Error('Network UNC paths are not supported.');
+  }
   const resolved = path.resolve(projectDir);
-  if (!(await isDirectory(resolved))) {
-    throw new Error(`Project directory not found: ${resolved}`);
+  if (!(await isNonSymlinkDirectory(resolved))) {
+    throw new Error(`Project directory not found or symlink rejected: ${resolved}`);
   }
 
   const folderMap = new Map();

@@ -78,41 +78,50 @@ export async function getConfig() {
   };
 }
 
+let envWriteQueue = Promise.resolve();
+
 /**
- * Persist updated keys into .env and mirror into process.env in memory.
+ * Persist updated keys into .env atomically and mirror into process.env in memory.
  * Passing empty string "" deletes the key from both .env and process.env.
  */
-export async function saveEnvValues(updates = {}) {
-  let existing = {};
-  try {
-    const raw = await fs.readFile(ENV_PATH, 'utf8');
-    existing = parseEnvText(raw);
-  } catch {
-    // create fresh .env
-  }
-
-  const next = { ...existing };
-  for (const [k, v] of Object.entries(updates)) {
-    if (v === undefined || v === null) continue;
-    const clean = String(v).replace(/[\r\n]/g, '').trim();
-    if (clean === '') {
-      delete next[k];
-      delete process.env[k];
-    } else {
-      next[k] = clean;
-      process.env[k] = clean;
+export function saveEnvValues(updates = {}) {
+  const run = async () => {
+    let existing = {};
+    try {
+      const raw = await fs.readFile(ENV_PATH, 'utf8');
+      existing = parseEnvText(raw);
+    } catch {
+      // create fresh .env
     }
-  }
 
-  if (!next.PORT) next.PORT = '4173';
+    const next = { ...existing };
+    for (const [k, v] of Object.entries(updates)) {
+      if (v === undefined || v === null) continue;
+      const clean = String(v).replace(/[\r\n]/g, '').trim();
+      if (clean === '') {
+        delete next[k];
+        delete process.env[k];
+      } else {
+        next[k] = clean;
+        process.env[k] = clean;
+      }
+    }
 
-  const lines = [
-    '# RepoAtlas local configuration (never commit this file)',
-    ...Object.entries(next).map(([k, v]) => `${k}=${formatEnvValue(v)}`)
-  ];
-  await fs.writeFile(ENV_PATH, `${lines.join('\n')}\n`, { encoding: 'utf8', mode: 0o600 });
-  if (process.platform !== 'win32') {
-    await fs.chmod(ENV_PATH, 0o600).catch(() => {});
-  }
-  return getConfig();
+    if (!next.PORT) next.PORT = '4173';
+
+    const lines = [
+      '# RepoAtlas local configuration (never commit this file)',
+      ...Object.entries(next).map(([k, v]) => `${k}=${formatEnvValue(v)}`)
+    ];
+    const tmpPath = `${ENV_PATH}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+    await fs.writeFile(tmpPath, `${lines.join('\n')}\n`, { encoding: 'utf8', mode: 0o600 });
+    if (process.platform !== 'win32') {
+      await fs.chmod(tmpPath, 0o600).catch(() => {});
+    }
+    await fs.rename(tmpPath, ENV_PATH);
+    return getConfig();
+  };
+  const nextPromise = envWriteQueue.then(run, run);
+  envWriteQueue = nextPromise.catch(() => {});
+  return nextPromise;
 }

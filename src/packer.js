@@ -1,8 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { IGNORED_DIRS, isIgnoredDirName, isGeneratedNoiseFile } from './discovery.js';
+import { IGNORED_DIRS, isIgnoredDirName, isGeneratedNoiseFile, isUncPath } from './discovery.js';
 
+export { isUncPath };
 export const SAVANT_MAX_CONTEXT_TOKENS = 4_194_304;
 
 const BINARY_EXTENSIONS = new Set([
@@ -52,7 +53,11 @@ const SECRET_REGEXES = [
   /pypi-[A-Za-z0-9_-]{20,}/g,
   /eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
   /\bBearer\s+[A-Za-z0-9._-]{24,}/gi,
-  /((?:https?|postgres|postgresql|mysql|mongodb(?:\+srv)?|rediss?|amqps?|smtps?|s?ftp|mssql):\/\/)[^:\s'"`/@]+:[^@\s'"`/]+@/gi
+  /\bBasic\s+[A-Za-z0-9+/]{16,}={0,2}\b/gi,
+  /(?<=\bAWS_SECRET_ACCESS_KEY\s*[:=]\s*['"]?)[A-Za-z0-9/+=]{40}/g,
+  /https:\/\/(?:hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+|discord(?:app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]+)/gi,
+  /\b\d{8,10}:[A-Za-z0-9_-]{35}\b/g,
+  /((?:https?|postgres|postgresql|mysql|mongodb(?:\+srv)?|rediss?|amqps?|smtps?|s?ftp|mssql):\/\/)[^:\s'"`/@]*:[^@\s'"`/]+@/gi
 ];
 
 export function isSensitiveFilename(relPath, baseName) {
@@ -83,18 +88,33 @@ export function isSensitiveFilename(relPath, baseName) {
   ) {
     return true;
   }
-  if (lower.startsWith('id_rsa') || lower.startsWith('id_ed25519')) return true;
+  if (
+    lower.startsWith('id_rsa') ||
+    lower.startsWith('id_ed25519') ||
+    lower.startsWith('id_ecdsa') ||
+    lower.startsWith('id_dsa')
+  ) {
+    return true;
+  }
   if (lower === 'key.properties' || lower === 'keystore.properties' || lower === 'google-services.json' || lower === 'googleservice-info.plist') {
     return true;
   }
+  if (lower === 'kubeconfig' || lower === 'token.json') return true;
+  if (relLower === '.kube/config' || relLower.endsWith('/.kube/config')) return true;
+  if (relLower === '.docker/config.json' || relLower.endsWith('/.docker/config.json')) return true;
   if (lower.startsWith('firebase-adminsdk-') && lower.endsWith('.json')) return true;
-  if (lower.startsWith('service-account') && lower.endsWith('.json')) return true;
+  if (
+    (lower.startsWith('service-account') || lower.startsWith('service_account') || lower.startsWith('serviceaccount')) &&
+    lower.endsWith('.json')
+  ) {
+    return true;
+  }
   if (/(^|\.)secrets?\.(json|ya?ml|toml|ini|txt)$/i.test(lower)) return true;
   if (lower.includes('secret') && (lower.endsWith('.json') || lower.endsWith('.yaml') || lower.endsWith('.yml') || lower.endsWith('.toml') || lower.endsWith('.ini') || lower.endsWith('.txt'))) {
     return true;
   }
   if (lower === 'credentials' || (lower.includes('credentials') && /\.(json|ya?ml|toml|ini|txt)$/i.test(lower))) return true;
-  if (/(?:^|\/)secrets?\//.test(relLower)) return true;
+  if (/(?:^|\/)(?:secrets?|keys|certs|private|\.ssh|\.aws)\//.test(relLower)) return true;
   return false;
 }
 
@@ -163,6 +183,7 @@ export function redactSecrets(text) {
         return `${group1}[REDACTED_SECRET]@`;
       }
       if (/^bearer\s+/i.test(match)) return 'Bearer [REDACTED_SECRET]';
+      if (/^basic\s+/i.test(match)) return 'Basic [REDACTED_SECRET]';
       return '[REDACTED_SECRET]';
     });
   }
@@ -183,6 +204,14 @@ function escapeAttr(val) {
 }
 
 async function collectProjectFiles(projectDir, { includeSubdirs = null, excludeSubdirs = null } = {}) {
+  if (!projectDir || typeof projectDir !== 'string' || isUncPath(projectDir)) {
+    throw new Error('Network UNC paths and invalid directories are forbidden.');
+  }
+  const resolvedRoot = path.resolve(projectDir);
+  const rootStat = await fs.lstat(resolvedRoot).catch(() => null);
+  if (!rootStat || rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
+    throw new Error(`Project root must be an existing non-symlink directory: ${resolvedRoot}`);
+  }
   const files = [];
   let redactedFilesCount = 0;
   let skippedLargeFilesCount = 0;
@@ -270,15 +299,21 @@ export function estimateBpeTokens(text) {
  */
 export async function packProjects(
   projects = [],
-  { maxTokens = 3_000_000, includeLineNumbers = null, mode = 'auto', includeSubdirs = null, excludeSubdirs = null } = {}
+  { maxTokens = 3_500_000, includeLineNumbers = null, mode = 'auto', includeSubdirs = null, excludeSubdirs = null } = {}
 ) {
   if (!Array.isArray(projects) || projects.length === 0) {
     throw new Error('No projects selected to pack.');
   }
 
   const isSingle = mode === 'single' || (mode === 'auto' && projects.length === 1);
-  const shouldIncludeLineNumbers = includeLineNumbers === null ? isSingle : Boolean(includeLineNumbers);
-  const safeMaxTokens = Math.max(5_000, Math.min(3_400_000, Number(maxTokens) || 3_000_000));
+  const safeMaxTokens = Math.max(5_000, Math.min(3_600_000, Number(maxTokens) || 3_500_000));
+  const rawTotalTokens = projects.reduce((acc, p) => acc + Math.max(0, Number(p?.estimatedTokens) || 0), 0);
+  const shouldIncludeLineNumbers =
+    includeLineNumbers === 'auto'
+      ? (isSingle || rawTotalTokens <= 2_200_000)
+      : includeLineNumbers === null
+        ? isSingle
+        : Boolean(includeLineNumbers);
   const rootTag = isSingle ? 'repository' : 'portfolio';
 
   let totalFiles = 0;
@@ -431,7 +466,8 @@ export async function packProjects(
     redactedFilesCount,
     redactedPatternsCount,
     truncatedFilesCount,
-    skippedLargeFilesCount
+    skippedLargeFilesCount,
+    includedLineNumbers: shouldIncludeLineNumbers
   };
 }
 
@@ -501,7 +537,41 @@ export function planContextBatches(projects = [], { budgetTokens = 3_500_000 } =
     }
   }
 
+  const prefixOf = (p) => {
+    const base = String(p?.name || '').toLowerCase().split(/[-_]/)[0];
+    return base.length >= 3 ? base : '';
+  };
+  const ownerOf = (p) => {
+    const slug = String(p?.githubSlug || p?.fullName || '').toLowerCase();
+    return slug.includes('/') ? slug.split('/')[0] : '';
+  };
+
+  // Group cross-layer family singles (e.g. pulse-web + pulse-api) if they fit together in one batch
+  const familyBuckets = new Map();
+  const remainingSingles = [];
   for (const p of singles) {
+    const px = prefixOf(p);
+    if (px) {
+      if (!familyBuckets.has(px)) familyBuckets.set(px, []);
+      familyBuckets.get(px).push(p);
+    } else {
+      remainingSingles.push(p);
+    }
+  }
+  for (const fam of familyBuckets.values()) {
+    const famTokens = fam.reduce((acc, p) => acc + Math.max(1, Number(p.estimatedTokens) || 1), 0);
+    const famTypes = new Set(fam.map((p) => p.projectType || 'library'));
+    if (fam.length >= 2 && famTypes.size >= 2 && famTokens <= safeBudget) {
+      clusters.push({
+        tokens: famTokens,
+        primaryType: fam[0]?.projectType || 'library',
+        projects: fam
+      });
+    } else {
+      for (const p of fam) remainingSingles.push(p);
+    }
+  }
+  for (const p of remainingSingles) {
     clusters.push({
       tokens: Math.max(1, Number(p.estimatedTokens) || 1),
       primaryType: p.projectType || 'library',
@@ -509,16 +579,20 @@ export function planContextBatches(projects = [], { budgetTokens = 3_500_000 } =
     });
   }
 
-  // First-Fit Decreasing with affinity tie-breaking by projectType
+  // First-Fit Decreasing with cross-layer / shared-prefix affinity (keeps web+api pairs together)
   clusters.sort((a, b) => b.tokens - a.tokens);
 
   const bins = [];
   for (const cl of clusters) {
+    const clPrefixes = new Set(cl.projects.map(prefixOf).filter(Boolean));
+    const clOwners = new Set(cl.projects.map(ownerOf).filter(Boolean));
     if (cl.tokens > safeBudget && cl.projects.length === 1) {
       bins.push({
         totalTokens: cl.tokens,
         trimmedNotice: true,
         types: new Set([cl.primaryType]),
+        prefixes: clPrefixes,
+        owners: clOwners,
         projects: [...cl.projects]
       });
       continue;
@@ -530,9 +604,22 @@ export function planContextBatches(projects = [], { budgetTokens = 3_500_000 } =
       const bin = bins[i];
       if (bin.trimmedNotice) continue;
       if (bin.totalTokens + cl.tokens <= safeBudget) {
-        const typeMatch = bin.types.has(cl.primaryType) ? 1 : 0;
-        // Prefer matching projectType, otherwise earliest bin (First-Fit)
-        const score = typeMatch * 1_000_000 - i;
+        let affinity = 0;
+        for (const px of clPrefixes) {
+          if (bin.prefixes.has(px)) affinity += 2_000_000;
+        }
+        for (const ow of clOwners) {
+          if (bin.owners.has(ow)) affinity += 500_000;
+        }
+        // Prefer complementary cross-layer pairs (e.g. web/mobile + backend) so contract mismatches are caught
+        const isClient = cl.primaryType === 'web' || cl.primaryType === 'mobile' || cl.primaryType === 'desktop';
+        const isServer = cl.primaryType === 'backend' || cl.primaryType === 'ai_agent';
+        const binHasServer = bin.types.has('backend') || bin.types.has('ai_agent');
+        const binHasClient = bin.types.has('web') || bin.types.has('mobile') || bin.types.has('desktop');
+        if ((isClient && binHasServer) || (isServer && binHasClient)) {
+          affinity += 300_000;
+        }
+        const score = affinity - i;
         if (score > bestScore) {
           bestScore = score;
           bestIdx = i;
@@ -545,12 +632,16 @@ export function planContextBatches(projects = [], { budgetTokens = 3_500_000 } =
         totalTokens: cl.tokens,
         trimmedNotice: false,
         types: new Set([cl.primaryType]),
+        prefixes: clPrefixes,
+        owners: clOwners,
         projects: [...cl.projects]
       });
     } else {
       const bin = bins[bestIdx];
       bin.totalTokens += cl.tokens;
       bin.types.add(cl.primaryType);
+      for (const px of clPrefixes) bin.prefixes.add(px);
+      for (const ow of clOwners) bin.owners.add(ow);
       bin.projects.push(...cl.projects);
     }
   }

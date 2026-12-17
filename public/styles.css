@@ -34,16 +34,16 @@
 
   --glass-edge: rgba(255, 255, 255, 0.68);
   --glass-glare: linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.08) 40%, rgba(255, 255, 255, 0) 68%);
-  --card-ready-bg: rgba(34, 197, 94, 0.24);
-  --card-ready-bg-end: rgba(16, 185, 129, 0.14);
+  --card-ready-bg: rgba(34, 197, 94, 0.10);
+  --card-ready-bg-end: rgba(16, 185, 129, 0.05);
   --card-ready-border: rgba(21, 128, 61, 0.65);
-  --card-ready-glow: rgba(22, 163, 74, 0.22);
-  --card-amber-bg: rgba(250, 204, 21, 0.28);
-  --card-amber-bg-end: rgba(245, 158, 11, 0.16);
+  --card-ready-glow: rgba(22, 163, 74, 0.16);
+  --card-amber-bg: rgba(250, 204, 21, 0.12);
+  --card-amber-bg-end: rgba(245, 158, 11, 0.06);
   --card-amber-border: rgba(180, 83, 9, 0.62);
-  --card-amber-glow: rgba(234, 179, 8, 0.24);
-  --card-danger-bg: rgba(239, 68, 68, 0.22);
-  --card-danger-bg-end: rgba(220, 38, 38, 0.12);
+  --card-amber-glow: rgba(234, 179, 8, 0.16);
+  --card-danger-bg: rgba(239, 68, 68, 0.10);
+  --card-danger-bg-end: rgba(220, 38, 38, 0.05);
   --card-danger-border: rgba(185, 28, 28, 0.60);
   --card-danger-glow: rgba(220, 38, 38, 0.20);
   --progress-ready: linear-gradient(90deg, #15803d, #22c55e);
@@ -86,16 +86,16 @@
 
   --glass-edge: rgba(255, 255, 255, 0.16);
   --glass-glare: linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 40%, rgba(255, 255, 255, 0) 68%);
-  --card-ready-bg: rgba(34, 197, 94, 0.22);
-  --card-ready-bg-end: rgba(16, 185, 129, 0.12);
+  --card-ready-bg: rgba(34, 197, 94, 0.08);
+  --card-ready-bg-end: rgba(16, 185, 129, 0.04);
   --card-ready-border: rgba(61, 214, 140, 0.62);
-  --card-ready-glow: rgba(61, 214, 140, 0.20);
-  --card-amber-bg: rgba(234, 179, 8, 0.22);
-  --card-amber-bg-end: rgba(217, 119, 6, 0.12);
+  --card-ready-glow: rgba(61, 214, 140, 0.16);
+  --card-amber-bg: rgba(234, 179, 8, 0.08);
+  --card-amber-bg-end: rgba(217, 119, 6, 0.04);
   --card-amber-border: rgba(255, 202, 22, 0.60);
-  --card-amber-glow: rgba(255, 202, 22, 0.20);
-  --card-danger-bg: rgba(239, 68, 68, 0.22);
-  --card-danger-bg-end: rgba(185, 28, 28, 0.12);
+  --card-amber-glow: rgba(255, 202, 22, 0.16);
+  --card-danger-bg: rgba(239, 68, 68, 0.08);
+  --card-danger-bg-end: rgba(185, 28, 28, 0.04);
   --card-danger-border: rgba(255, 149, 146, 0.60);
   --card-danger-glow: rgba(255, 149, 146, 0.20);
   --progress-ready: linear-gradient(90deg, #16a34a, #3dd68c);
@@ -356,7 +356,7 @@ code { font-family: var(--mono); font-size: 0.9em; background: var(--surface-2);
 .project-path-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-block-start: 4px; font-size: 0.78rem; color: var(--muted); }
 .project-path-text { font-family: var(--mono); direction: ltr; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 .btn-open-folder {
-  min-height: 30px; min-width: 30px; padding: 2px 9px; border-radius: 8px; border: 1px solid var(--border-ui);
+  min-height: 44px; min-width: 44px; padding: 6px 11px; border-radius: 8px; border: 1px solid var(--border-ui);
   background: var(--surface); color: var(--link); font-family: inherit; font-size: 0.78rem; font-weight: 700;
   cursor: pointer; white-space: nowrap; flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px;
 }
@@ -366,7 +366,7 @@ code { font-family: var(--mono); font-size: 0.9em; background: var(--surface-2);
 .drive-picker-label { font-size: 0.85rem; font-weight: 600; color: var(--text-2); }
 .drive-picker-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .drive-check {
-  display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 6px 12px; border-radius: 999px;
   border: 1px solid var(--border-ui); background: var(--surface-2); font-family: var(--mono); font-size: 0.8125rem; font-weight: 700; cursor: pointer;
 }
 .drive-check input { width: 16px; height: 16px; accent-color: var(--btn-bg); margin: 0; }
@@ -403,7 +403,7 @@ code { font-family: var(--mono); font-size: 0.9em; background: var(--surface-2);
 .effort-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-block: 12px; font-weight: 600; color: var(--text-2); }
 .effort-row .select { width: auto; min-width: 170px; max-width: 100%; flex: 1 1 200px; }
 
-.btn-sm { min-height: 36px; padding: 5px 12px; font-size: 0.84rem; }
+.btn-sm { min-height: 44px; padding: 7px 14px; font-size: 0.84rem; }
 
 .batch-banner {
   margin-block-start: 12px; padding: 11px 12px; border-radius: 10px;
@@ -470,7 +470,7 @@ code { font-family: var(--mono); font-size: 0.9em; background: var(--surface-2);
   border: 1px solid var(--ready-fg); font-weight: 600; font-size: 0.9rem; word-break: break-word;
 }
 .btn-split-folders {
-  padding: 2px 9px; min-height: 30px; border-radius: 8px; border: 1px solid var(--border-ui);
+  padding: 6px 11px; min-height: 44px; min-width: 44px; border-radius: 8px; border: 1px solid var(--border-ui);
   background: var(--incomplete-bg); color: var(--incomplete-fg); font-family: inherit; font-size: 0.78rem; font-weight: 700;
   cursor: pointer; white-space: nowrap; flex-shrink: 0;
 }
@@ -503,7 +503,7 @@ code { font-family: var(--mono); font-size: 0.9em; background: var(--surface-2);
 .loading-sub { font-size: 0.85rem; color: var(--primary-soft-fg); opacity: 0.95; }
 .loading-progress-track { height: 6px; border-radius: 999px; background: var(--surface); overflow: hidden; }
 .loading-progress-fill { height: 100%; width: 8%; background: var(--btn-bg); transition: width 0.35s ease; }
-.btn-cancel { min-height: 36px; padding: 4px 12px; flex-shrink: 0; }
+.btn-cancel { min-height: 44px; padding: 6px 14px; flex-shrink: 0; }
 .spinner { width: 20px; height: 20px; border-radius: 50%; border: 3px solid currentColor; border-top-color: transparent; animation: spin 0.8s linear infinite; flex-shrink: 0; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .error-bar { padding: 12px 16px; margin-block-end: 14px; border-radius: 10px; background: var(--dead-bg); color: var(--dead-fg); border: 1.5px solid var(--dead-fg); font-weight: 600; }
@@ -539,8 +539,8 @@ code { font-family: var(--mono); font-size: 0.9em; background: var(--surface-2);
   border: 1px solid var(--border-ui);
 }
 .board-view-toggle .pill-filter {
-  min-height: 36px;
-  padding: 2px 12px;
+  min-height: 44px;
+  padding: 4px 14px;
   border: 0;
   font-size: 0.85rem;
 }

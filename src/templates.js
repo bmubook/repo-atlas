@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ROOT_DIR } from './env.js';
-import { redactSecrets, isSensitiveFilename } from './packer.js';
+import { redactSecrets, isSensitiveFilename, isUncPath } from './packer.js';
 import { IGNORED_DIRS } from './discovery.js';
 
 const SKIP_LOCK_FILES = new Set([
@@ -141,14 +141,17 @@ export function buildHandoffPrompt(spec = {}) {
  * Export a reusable system or project slice into a clean, redacted template folder.
  */
 export async function exportReusableTemplate(spec = {}) {
-  const sourcePath = spec.sourcePath ? path.resolve(spec.sourcePath) : '';
-  if (!sourcePath) {
+  const rawSource = spec.sourcePath ? String(spec.sourcePath).trim() : '';
+  if (!rawSource) {
     throw new Error('sourcePath is required to export a template.');
   }
-  const resolvedSource = path.resolve(sourcePath);
-  const st = await fs.stat(resolvedSource).catch(() => null);
-  if (!st || !st.isDirectory()) {
-    throw new Error(`Source directory not found: ${resolvedSource}`);
+  if (isUncPath(rawSource)) {
+    throw new Error('Network UNC paths are forbidden for template export.');
+  }
+  const resolvedSource = path.resolve(rawSource);
+  const lst = await fs.lstat(resolvedSource).catch(() => null);
+  if (!lst || lst.isSymbolicLink() || !lst.isDirectory()) {
+    throw new Error(`Source directory not found or symlink rejected: ${resolvedSource}`);
   }
   const realSource = await fs.realpath(resolvedSource);
 
