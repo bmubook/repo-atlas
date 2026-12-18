@@ -1809,6 +1809,28 @@ async function runTests() {
       !/<button\b[^>]*>(?:(?!<\/button>)[\s\S])*<button\b[^>]*class="help-tip"/i.test(finalHtmlRaw),
       'Contextual .help-tip triggers must never be nested inside another <button>'
     );
+    assert.ok(
+      finalHtmlRaw.includes('id="pickerStep1Pill"') && finalHtmlRaw.includes('id="ghSetupStep1Pill"'),
+      'index.html must expose dynamic stepper pills without hardcoded done class in preview mode'
+    );
+    assert.ok(
+      !/id="pickerStep1Pill"[^>]*class="stage-pill done"|class="stage-pill done"[^>]*id="pickerStep1Pill"/i.test(finalHtmlRaw),
+      'pickerStep1Pill must not hardcode class="stage-pill done"'
+    );
+    assert.ok(
+      finalAppRaw.includes('gate.step1Preview') && finalAppRaw.includes('mode.activeDemoGithub'),
+      'app.js must distinguish preview mode from verified SubQ API key across Local and GitHub stages'
+    );
+    assert.equal(
+      arRaw17.replace(/^.*err\.clipboardFailed.*$/gm, '').includes('الحافظة'),
+      false,
+      'ar.js must not confuse portfolio with clipboard (الحافظة)'
+    );
+    assert.equal(
+      /help\.loadDemo\.body[\s\S]{0,200}redacted secrets/i.test(enRaw17),
+      false,
+      'help.loadDemo.body must not claim bundled demo-workspace contains redacted secrets'
+    );
 
     console.log(`✓ Test 17 passed: Contextual ? help (${helpIds17.length} triggers) & quick-start guide verified`);
   } finally {

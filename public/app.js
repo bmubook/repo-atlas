@@ -780,6 +780,13 @@ function renderStage() {
   const ghSetup = $('stageGithubSetup');
   const ws = $('workspaceSection');
 
+  for (const pillId of ['pickerStep1Pill', 'ghSetupStep1Pill']) {
+    const pill = $(pillId);
+    if (!pill) continue;
+    pill.classList.toggle('done', hasKey);
+    pill.textContent = t(hasKey ? 'gate.step1' : 'gate.step1Preview');
+  }
+
   if (!hasKey && !state.exploreDemoMode) {
     state.sourceMode = null;
     state.githubSetupDone = false;
@@ -830,9 +837,11 @@ function renderStage() {
   ws.hidden = false;
 
   const isLocal = state.sourceMode === 'local';
-  const isDemoPreview = isLocal && state.exploreDemoMode && !hasKey;
+  const isDemoPreview = !hasKey && state.exploreDemoMode;
   $('activeSourceBadge').textContent = t(
-    isDemoPreview ? 'mode.activeDemo' : isLocal ? 'mode.activeLocal' : 'mode.activeGithub'
+    isDemoPreview
+      ? (isLocal ? 'mode.activeDemo' : 'mode.activeDemoGithub')
+      : (isLocal ? 'mode.activeLocal' : 'mode.activeGithub')
   );
   $('demoModeBanner')?.classList.toggle('hidden', !isDemoPreview);
   $('h-src').textContent = t(isLocal ? 'src.localTitle' : 'src.githubTitle');
@@ -6091,6 +6100,7 @@ function wireEvents() {
   wireEvents();
   onLocaleChange((code) => {
     $('langSelect').value = code;
+    if (state.health) renderStage();
     renderAll();
     renderTriageBanner();
     if (activeHelpTrigger && !$('helpPopover')?.hidden) {
