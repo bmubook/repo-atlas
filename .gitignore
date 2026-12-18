@@ -18,6 +18,9 @@ tmp/
 *.mp3
 *.wav
 .vscode/
+# Keep demo workspace fixture tracked so fresh clones pass tests/verify.mjs
+!demo-workspace/pulse-web/.vscode/
+!demo-workspace/pulse-web/.vscode/settings.json
 .idea/
 .DS_Store
 desktop.ini
