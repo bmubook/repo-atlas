@@ -57,7 +57,7 @@ Traditional RAG / vector-chunked coding assistants fail on portfolio-wide reason
 | **Actual Run Cost** | **`$0.5883`** (~`30×` cheaper than Sonnet-class baseline ≈ `$17.65` at `$3/1M` input + `$15/1M` output) |
 | **Local Secret Shield** | **`34` secrets** automatically redacted locally before leaving the PC |
 | **Prompt Cache Follow-Up** | **`794,496` cached tokens** (`$0.007945`) + uncached/output delta = **`$0.008658`** (`< 1¢`) |
-| **SubQ Console Total** | **`24,440,346` tokens (`subq-savant-1.4`) + `5,449,796` tokens (`subq-snap-1.3`)** in one day (Dec 16, 2026); `55M+` cumulative across pre-release + Dec 16 testing |
+| **SubQ Console Total** | **`42,413,633` tokens (`subq-savant-1.4`) + `281,643` tokens (`subq-snap-1.3`)** in one day (Dec 18, 2026); `100M+` cumulative across Dec 15–18 testing |
 
 ![Verified SubQ Console Usage (Savant 1.4 + Snap 1.3)](./docs/screenshots/subq-usage.jpg)
 

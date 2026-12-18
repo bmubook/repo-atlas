@@ -52,7 +52,7 @@ Las herramientas RAG tradicionales fragmentan el código y pierden la visión gl
 | **Costo real** | **`$0.5883`** (~`30×` más barato que Sonnet ≈ `$17.65`) |
 | **Protección local** | **`34` secretos** redactados localmente antes de salir del equipo |
 | **Acierto de Prompt Cache** | **`794,496` tokens** por **`$0.008658`** (`< 1¢`) |
-| **Total en SubQ Console** | **`24,440,346` tokens (`subq-savant-1.4`) + `5,449,796` tokens (`subq-snap-1.3`)** en un solo día (16 dic 2026) — más de **`55M+`** en total |
+| **Total en SubQ Console** | **`42,413,633` tokens (`subq-savant-1.4`) + `281,643` tokens (`subq-snap-1.3`)** en un solo día (18 dic 2026) — más de **`100M+`** en total del 15 al 18 dic |
 
 ![Uso verificado en SubQ Console (Savant 1.4 + Snap 1.3)](./docs/screenshots/subq-usage.jpg)
 
