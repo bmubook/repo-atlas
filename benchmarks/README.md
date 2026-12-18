@@ -68,6 +68,8 @@ Each defect is verified mechanically by `benchmarks/scorer.mjs`: a finding count
 | **Google Gemini 4 Neon** *(OpenRouter)* | `1,048,576` | **HTTP 400 Rejected** | `0 / 12` (`0.0%` RAG, `63,818` tok) | `0 / 4` | `36 / 36` (`100%`) | `$0.6031` (RAG only) |
 
 > **Why all RAG runs scored `0/12`:** Across `5,120` chunks (`1,603` files), offline BM25 Top-12 retrieval placed both sides of a cross-repo defect together in **`0 / 12` (`0%`)** of theme queries (single side in `4/12`). Even frontier 1M-context models cannot fix blind retrieval or accept a `3.82M`-token portfolio in one request.
+>
+> **Price-Efficiency Shock:** All three frontier RAG baselines combined (**Claude Sonnet 5.5 + GPT-5.6 Terra + Gemini 4 Neon**) spent **`$1.0419`** on tiny `49K–80K`-token RAG slices and caught **`0 / 12`** defects — **Google Gemini 4 Neon** alone cost **`$0.6031`** on just **`63,818`** tokens (`$9.45/1M` input). **RepoAtlas + SubQ Savant 1.4** ingested **`3,815,597` full-portfolio tokens (`~60×` larger context than Gemini's RAG slice)** in ONE pass, caught **`11 / 12` (`91.7%`)** with **`52 / 52` (`100%`)** disk-verified lines, and cost **`$0.3974`** (**`34.1%` cheaper in total dollars than Gemini RAG alone**, **`90.7×` cheaper per 1M input tokens processed** than Gemini 4 Neon, **`33.6×`** vs. Claude Sonnet 5.5, and **`31.2×`** vs. GPT-5.6 Terra).
 
 ### B. Warm Prompt-Cache `.patch` Generation + Mechanical `git apply --check` (`subq-savant-1.4`)
 

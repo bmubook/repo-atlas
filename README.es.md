@@ -71,6 +71,7 @@ Evaluado en **16 repositorios (`1,603` archivos, `3,815,597` tokens reales de Sa
 | **OpenAI GPT-5.6 Terra** *(OpenRouter)* | `1,050,000` | **Rechazado `HTTP 400`** | `0 / 12` (`0.0%` RAG) | `0 / 4` | `9 / 9` (`100%`) | `$0.1601` (RAG) |
 | **Google Gemini 4 Neon** *(OpenRouter)* | `1,048,576` | **Rechazado `HTTP 400`** | `0 / 12` (`0.0%` RAG) | `0 / 4` | `36 / 36` (`100%`) | `$0.6031` (RAG) |
 
+- **Impacto costo-eficiencia (`3.82M` completo frente a RAG frontera):** Los tres modelos combinados (**Claude Sonnet 5.5 + GPT-5.6 Terra + Gemini 4 Neon**) gastaron **`$1.0419`** en pequeños fragmentos RAG (`49K–80K` tokens) detectando **`0 / 12`** fallos — **Gemini 4 Neon** solo costó **`$0.6031`** por `63,818` tokens. **RepoAtlas + SubQ Savant 1.4** procesó **`3,815,597` tokens (~`60×` más contexto)** en 1 pasada, detectó **`11 / 12` (`91.7%`)** con **`52 / 52` (`100%`)** citas verificadas en disco por **`$0.3974`** (**`34.1%` más barato en gasto total que Gemini RAG solo y `90.7×` más económico por 1M de tokens de entrada**).
 - **Parches en caché + `git apply --check`:** **`2 / 3`** parches limpios (`100%` cache hit redondeado, `19,101,184 / 19,109,643` tokens · `$0.0395` / `290.9×` más barato en `PATCH-SEC-01`).
 - **Compuerta paralela SubQ Snap 1.3:** **`8 / 8`** servicios en **`1,676 ms`** (`760 ms`/repo · **`$0` salida** · `$0.0004485`).
 - **Reproducir:** `npm run benchmark:offline` o `SUBQ_API_KEY=... npm run benchmark:subq`.
