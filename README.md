@@ -61,6 +61,25 @@ Traditional RAG / vector-chunked coding assistants fail on portfolio-wide reason
 
 ![Verified SubQ Console Usage (Savant 1.4 + Snap 1.3)](./docs/screenshots/subq-usage.jpg)
 
+### Reproducible Head-to-Head Accuracy Benchmark (`3.82M` Zero-RAG vs. BM25 RAG vs. Single-Repo vs. Claude / GPT / Gemini)
+
+Evaluated across **16 repositories (`1,603` files, `3,815,597` real Savant 1.4 input tokens in 1 pass, `0` truncated files, `17` secrets scrubbed locally)** against **12 planted cross-repo defects** + **4 clean negative controls** ([methodology & pinned SHAs](./benchmarks/README.md) · [raw receipt](./benchmarks/results/latest.json)):
+
+![RepoAtlas Cross-Repo Accuracy Benchmark](./docs/screenshots/benchmark-comparison.svg)
+
+| System / Model | Max Context | 1-Pass `3.82M` Portfolio | Cross-Repo Recall | False Positives | Exact `file:line` | Cost (USD) |
+|---|---:|---:|---:|---:|---:|---:|
+| **RepoAtlas Zero-RAG (`subq-savant-1.4`)** | **`4,194,304`** | **Accepted (`3,815,597` tok)** | **`11 / 12` (`91.7%`)** | **`1 / 4`** (`91.7%` prec.) | **`52 / 52` (`100%`)** | **`$0.3974`** (`30×` cheaper) |
+| Chunked BM25 Top-12 RAG (`subq-savant-1.4`) | `4,194,304` | — (4 calls, `52,760` tok) | `0 / 12` (`0.0%`) | `2 / 4` | `31 / 31` (`100%`) | `$0.0104` |
+| Single-Repo Isolation (`subq-savant-1.4`) | `4,194,304` | — (8 calls, `13,247` tok) | `1 / 12` (`8.3%`) | `4 / 4` (`20.0%` prec.) | `52 / 52` (`100%`) | `$0.0199` |
+| **Anthropic Claude Sonnet 5.5** *(OpenRouter)* | `1,000,000` | **HTTP 400 Rejected** | `0 / 12` (`0.0%` RAG) | `3 / 4` | `23 / 23` (`100%`) | `$0.2787` (RAG) |
+| **OpenAI GPT-5.6 Terra** *(OpenRouter)* | `1,050,000` | **HTTP 400 Rejected** | `0 / 12` (`0.0%` RAG) | `0 / 4` | `9 / 9` (`100%`) | `$0.1601` (RAG) |
+| **Google Gemini 4 Neon** *(OpenRouter)* | `1,048,576` | **HTTP 400 Rejected** | `0 / 12` (`0.0%` RAG) | `0 / 4` | `36 / 36` (`100%`) | `$0.6031` (RAG) |
+
+- **Warm-Cache `.patch` + `git apply --check`:** **`2 / 3`** verified clean patches (including cross-repo transplant from `legacy-payments-archive` to `orbit-api`) at **`100%` rounded Prompt Cache hit** (`19,101,184 / 19,109,643` cached tokens · `$0.0395` / `290.9×` cheaper on `PATCH-SEC-01`).
+- **SubQ Snap 1.3 Parallel Launch Gate:** **`8 / 8`** services evaluated in **`1,676 ms`** (`760 ms`/repo avg · **`$0` output** · `$0.0004485` total).
+- **Reproduce in 1 command:** `npm run benchmark:offline` (no API key) or `SUBQ_API_KEY=... npm run benchmark:subq`.
+
 > Built for the SubQ Contextmaxxing Challenge — [`https://subq.ai/contextmax`](https://subq.ai/contextmax) (`#BuiltWithSavant` `#contest` `@subquadratic`).
 
 ---

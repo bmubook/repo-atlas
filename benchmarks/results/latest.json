@@ -1,0 +1,2912 @@
+{
+  "generatedAt": "2026-12-18T18:09:51.423Z",
+  "model": "subq-savant-1.4",
+  "snapModel": "subq-snap-1.3",
+  "corpus": {
+    "corpusHash": "8a1966d06920e61a",
+    "totalProjects": 16,
+    "workspaceRepos": 8,
+    "pinnedOssRepos": 8,
+    "pinnedOss": [
+      {
+        "slug": "bmubook/VibePalette",
+        "name": "user-vibepalette",
+        "sha": "09dac6ee9cfdc7ef91731fc57fc792434a4f12a8"
+      },
+      {
+        "slug": "bmubook/ag-launchpad-ar",
+        "name": "user-ag-launchpad-ar",
+        "sha": "807dd3964b1d4517408cf9f177987756647c04df"
+      },
+      {
+        "slug": "bmubook/muse-power-pack",
+        "name": "user-muse-power-pack",
+        "sha": "0042a6f618d6ae231e6204162680cdfcbe6d3f61"
+      },
+      {
+        "slug": "bmubook/wasf",
+        "name": "user-wasf",
+        "sha": "92129ef56a5d21ca17db1404e117100877357b48"
+      },
+      {
+        "slug": "expressjs/express",
+        "name": "oss-express",
+        "sha": "43fca52d28a422c8be48fd489cbd4f2d6152bab6"
+      },
+      {
+        "slug": "koajs/koa",
+        "name": "oss-koa",
+        "sha": "b719cadc628419135255d87023f897b7a076a422"
+      },
+      {
+        "slug": "tj/commander.js",
+        "name": "oss-commander",
+        "sha": "6d7d1143f1a681dae2116f216cf255212a6208f8"
+      },
+      {
+        "slug": "pallets/werkzeug",
+        "name": "oss-werkzeug",
+        "sha": "0f43c6ebd426039e4b99ec22535c2c8a2ec2f69f"
+      }
+    ],
+    "totalFiles": 1603,
+    "packedTokens": 3865102,
+    "maxContextTokens": 4194304,
+    "pctOfWindow": 92.15,
+    "redactedFilesCount": 2,
+    "redactedPatternsCount": 17,
+    "truncatedFilesCount": 0,
+    "workspaceTruncatedFiles": 0
+  },
+  "bm25Offline": {
+    "topK": 12,
+    "totalChunks": 5120,
+    "bothSidesFound": 0,
+    "singleSideFound": 4,
+    "totalFaults": 12,
+    "bothSidesCoveragePct": 0,
+    "perFault": [
+      {
+        "id": "DRIFT-01",
+        "matchedSides": 0,
+        "totalSides": 2,
+        "bothSidesInTopK": false,
+        "retrievedTokens": 21503,
+        "topHits": [
+          "user-muse-power-pack/skills/sharp-edges/references/auth-patterns.md:181-253",
+          "user-ag-launchpad-ar/blueprints/backend.md:1-80",
+          "user-ag-launchpad-ar/blueprints/web.md:1-80",
+          "user-ag-launchpad-ar/blueprints/backend.md:61-111",
+          "oss-werkzeug/src/werkzeug/middleware/dispatcher.py:1-78"
+        ]
+      },
+      {
+        "id": "DRIFT-02",
+        "matchedSides": 0,
+        "totalSides": 2,
+        "bothSidesInTopK": false,
+        "retrievedTokens": 21503,
+        "topHits": [
+          "user-muse-power-pack/skills/sharp-edges/references/auth-patterns.md:181-253",
+          "user-ag-launchpad-ar/blueprints/backend.md:1-80",
+          "user-ag-launchpad-ar/blueprints/web.md:1-80",
+          "user-ag-launchpad-ar/blueprints/backend.md:61-111",
+          "oss-werkzeug/src/werkzeug/middleware/dispatcher.py:1-78"
+        ]
+      },
+      {
+        "id": "DRIFT-03",
+        "matchedSides": 1,
+        "totalSides": 2,
+        "bothSidesInTopK": false,
+        "retrievedTokens": 21503,
+        "topHits": [
+          "user-muse-power-pack/skills/sharp-edges/references/auth-patterns.md:181-253",
+          "user-ag-launchpad-ar/blueprints/backend.md:1-80",
+          "user-ag-launchpad-ar/blueprints/web.md:1-80",
+          "user-ag-launchpad-ar/blueprints/backend.md:61-111",
+          "oss-werkzeug/src/werkzeug/middleware/dispatcher.py:1-78"
+        ]
+      },
+      {
+        "id": "DRIFT-04",
+        "matchedSides": 1,
+        "totalSides": 2,
+        "bothSidesInTopK": false,
+        "retrievedTokens": 21503,
+        "topHits": [
+          "user-muse-power-pack/skills/sharp-edges/references/auth-patterns.md:181-253",
+          "user-ag-launchpad-ar/blueprints/backend.md:1-80",
+          "user-ag-launchpad-ar/blueprints/web.md:1-80",
+          "user-ag-launchpad-ar/blueprints/backend.md:61-111",
+          "oss-werkzeug/src/werkzeug/middleware/dispatcher.py:1-78"
+        ]
+      },
+      {
+        "id": "SALVAGE-01",
+        "matchedSides": 1,
+        "totalSides": 2,
+        "bothSidesInTopK": false,
+        "retrievedTokens": 14866,
+        "topHits": [
+          "user-muse-power-pack/skills/seo-audit/references/local-seo-profile-and-citations.md:1-42",
+          "user-muse-power-pack/skills/sharp-edges/SKILL.md:121-200",
+          "orbit-worker/src/lib/dispatcher.js:1-13",
+          "orbit-api/src/routes/webhooks.js:1-16",
+          "user-muse-power-pack/skills/seo-audit/references/local-seo.md:1-80"
+        ]
+      },
+      {
+        "id": "SALVAGE-02",
+        "matchedSides": 1,
+        "totalSides": 2,
+        "bothSidesInTopK": false,
+        "retrievedTokens": 14866,
+        "topHits": [
+          "user-muse-power-pack/skills/seo-audit/references/local-seo-profile-and-citations.md:1-42",
+          "user-muse-power-pack/skills/sharp-edges/SKILL.md:121-200",
+          "orbit-worker/src/lib/dispatcher.js:1-13",
+          "orbit-api/src/routes/webhooks.js:1-16",
+          "user-muse-power-pack/skills/seo-audit/references/local-seo.md:1-80"
+        ]
+      },
+      {
+        "id": "SALVAGE-03",
+        "matchedSides": 0,
+        "totalSides": 2,
+        "bothSidesInTopK": false,
+        "retrievedTokens": 14866,
+        "topHits": [
+          "user-muse-power-pack/skills/seo-audit/references/local-seo-profile-and-citations.md:1-42",
+          "user-muse-power-pack/skills/sharp-edges/SKILL.md:121-200",
+          "orbit-worker/src/lib/dispatcher.js:1-13",
+          "orbit-api/src/routes/webhooks.js:1-16",
+          "user-muse-power-pack/skills/seo-audit/references/local-seo.md:1-80"
+        ]
+      },
+      {
+        "id": "SEC-01",
+        "matchedSides": 0,
+        "totalSides": 2,
+        "bothSidesInTopK": false,
+        "retrievedTokens": 10329,
+        "topHits": [
+          "oss-express/lib/request.js:361-440",
+          "oss-express/lib/request.js:301-380",
+          "oss-express/lib/request.js:241-320",
+          "oss-werkzeug/src/werkzeug/middleware/proxy_fix.py:61-140",
+          "oss-werkzeug/src/werkzeug/middleware/proxy_fix.py:1-80"
+        ]
+      },
+      {
+        "id": "SEC-02",
+        "matchedSides": 0,
+        "totalSides": 2,
+        "bothSidesInTopK": false,
+        "retrievedTokens": 10329,
+        "topHits": [
+          "oss-express/lib/request.js:361-440",
+          "oss-express/lib/request.js:301-380",
+          "oss-express/lib/request.js:241-320",
+          "oss-werkzeug/src/werkzeug/middleware/proxy_fix.py:61-140",
+          "oss-werkzeug/src/werkzeug/middleware/proxy_fix.py:1-80"
+        ]
+      },
+      {
+        "id": "SEC-03",
+        "matchedSides": 0,
+        "totalSides": 2,
+        "bothSidesInTopK": false,
+        "retrievedTokens": 10329,
+        "topHits": [
+          "oss-express/lib/request.js:361-440",
+          "oss-express/lib/request.js:301-380",
+          "oss-express/lib/request.js:241-320",
+          "oss-werkzeug/src/werkzeug/middleware/proxy_fix.py:61-140",
+          "oss-werkzeug/src/werkzeug/middleware/proxy_fix.py:1-80"
+        ]
+      },
+      {
+        "id": "SEC-04",
+        "matchedSides": 0,
+        "totalSides": 2,
+        "bothSidesInTopK": false,
+        "retrievedTokens": 10329,
+        "topHits": [
+          "oss-express/lib/request.js:361-440",
+          "oss-express/lib/request.js:301-380",
+          "oss-express/lib/request.js:241-320",
+          "oss-werkzeug/src/werkzeug/middleware/proxy_fix.py:61-140",
+          "oss-werkzeug/src/werkzeug/middleware/proxy_fix.py:1-80"
+        ]
+      },
+      {
+        "id": "SEC-05",
+        "matchedSides": 0,
+        "totalSides": 2,
+        "bothSidesInTopK": false,
+        "retrievedTokens": 10329,
+        "topHits": [
+          "oss-express/lib/request.js:361-440",
+          "oss-express/lib/request.js:301-380",
+          "oss-express/lib/request.js:241-320",
+          "oss-werkzeug/src/werkzeug/middleware/proxy_fix.py:61-140",
+          "oss-werkzeug/src/werkzeug/middleware/proxy_fix.py:1-80"
+        ]
+      }
+    ]
+  },
+  "arms": {
+    "bm25Rag": {
+      "label": "Chunked BM25 Top-K RAG",
+      "calls": 4,
+      "totalChunksRetrieved": 48,
+      "telemetry": {
+        "promptTokens": 52760,
+        "cachedTokens": 52608,
+        "completionTokens": 19769,
+        "durationMs": 247455,
+        "costUsd": 0.010425,
+        "sonnetEquivalentUsd": 0.4548
+      },
+      "score": {
+        "detectedCount": 0,
+        "totalFaults": 12,
+        "recallPct": 0,
+        "falsePositives": 2,
+        "totalControls": 4,
+        "falsePositiveIds": [
+          "CTRL-02",
+          "CTRL-04"
+        ],
+        "precisionPct": 0,
+        "f1Pct": 0,
+        "totalReportedFindings": 12,
+        "citationAudit": {
+          "totalCitations": 31,
+          "fileVerifiedCount": 31,
+          "verifiedExactCount": 31,
+          "verifiedNearCount": 31,
+          "citationExactRatePct": 100,
+          "citationNearRatePct": 100,
+          "details": [
+            {
+              "repo": "orbit-api",
+              "file": "src/consumers/billingEvents.js",
+              "line": 3,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/consumers/billingEvents.js",
+              "line": 4,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/routes/webhooks.js",
+              "line": 5,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/server.js",
+              "line": 21,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-worker",
+              "file": "src/lib/dispatcher.js",
+              "line": 5,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/routes/webhooks.js",
+              "line": 3,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-worker",
+              "file": "src/lib/dispatcher.js",
+              "line": 2,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-worker",
+              "file": "src/lib/dispatcher.js",
+              "line": 8,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "user-muse-power-pack",
+              "file": "skills/seo-audit/references/local-seo.md",
+              "line": 18,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "oss-express",
+              "file": "lib/request.js",
+              "line": 427,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "oss-express",
+              "file": "lib/request.js",
+              "line": 424,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "oss-werkzeug",
+              "file": "src/werkzeug/middleware/proxy_fix.py",
+              "line": 125,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "oss-express",
+              "file": "lib/request.js",
+              "line": 303,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "oss-express",
+              "file": "lib/request.js",
+              "line": 313,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "oss-werkzeug",
+              "file": "src/werkzeug/middleware/proxy_fix.py",
+              "line": 124,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "oss-werkzeug",
+              "file": "src/werkzeug/middleware/proxy_fix.py",
+              "line": 45,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "oss-werkzeug",
+              "file": "src/werkzeug/middleware/proxy_fix.py",
+              "line": 72,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "oss-werkzeug",
+              "file": "CHANGES.rst",
+              "line": 1796,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/server.js",
+              "line": 19,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/server.js",
+              "line": 20,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/server.js",
+              "line": 22,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/server.js",
+              "line": 32,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/server.js",
+              "line": 38,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/server.js",
+              "line": 12,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "user-ag-launchpad-ar",
+              "file": ".claude/hooks/lib/quality.mjs",
+              "line": 55,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "user-ag-launchpad-ar",
+              "file": ".claude/hooks/lib/quality.mjs",
+              "line": 64,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "user-ag-launchpad-ar",
+              "file": ".claude/hooks/lib/quality.mjs",
+              "line": 67,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "oss-werkzeug",
+              "file": "examples/shorty/views.py",
+              "line": 26,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "oss-werkzeug",
+              "file": "examples/couchy/views.py",
+              "line": 25,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "oss-werkzeug",
+              "file": "examples/shorty/views.py",
+              "line": 55,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "oss-werkzeug",
+              "file": "examples/couchy/views.py",
+              "line": 66,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            }
+          ]
+        },
+        "perFault": [
+          {
+            "id": "DRIFT-01",
+            "category": "contract_drift",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "DRIFT-02",
+            "category": "contract_drift",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "DRIFT-03",
+            "category": "contract_drift",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "DRIFT-04",
+            "category": "contract_drift",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "SALVAGE-01",
+            "category": "salvage_duplicate",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "SALVAGE-02",
+            "category": "salvage_duplicate",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "SALVAGE-03",
+            "category": "salvage_duplicate",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "SEC-01",
+            "category": "cross_repo_security",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "SEC-02",
+            "category": "cross_repo_security",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "SEC-03",
+            "category": "cross_repo_security",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "SEC-04",
+            "category": "cross_repo_security",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "SEC-05",
+            "category": "cross_repo_security",
+            "detected": false,
+            "matchedFindings": []
+          }
+        ]
+      }
+    },
+    "singleRepo": {
+      "label": "Single-Repo Isolation (8 passes)",
+      "calls": 8,
+      "telemetry": {
+        "promptTokens": 13247,
+        "cachedTokens": 8704,
+        "completionTokens": 38779,
+        "durationMs": 458244,
+        "costUsd": 0.019931,
+        "sonnetEquivalentUsd": 0.6215
+      },
+      "score": {
+        "detectedCount": 1,
+        "totalFaults": 12,
+        "recallPct": 8.3,
+        "falsePositives": 4,
+        "totalControls": 4,
+        "falsePositiveIds": [
+          "CTRL-01",
+          "CTRL-04",
+          "CTRL-02",
+          "CTRL-03"
+        ],
+        "precisionPct": 20,
+        "f1Pct": 11.7,
+        "totalReportedFindings": 38,
+        "citationAudit": {
+          "totalCitations": 52,
+          "fileVerifiedCount": 52,
+          "verifiedExactCount": 52,
+          "verifiedNearCount": 52,
+          "citationExactRatePct": 100,
+          "citationNearRatePct": 100,
+          "details": [
+            {
+              "repo": "orbit-api",
+              "file": "src/routes/webhooks.js",
+              "line": 5,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/routes/webhooks.js",
+              "line": 14,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/middleware/tenant.js",
+              "line": 2,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/middleware/identity.js",
+              "line": 2,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/server.js",
+              "line": 27,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "package.json",
+              "line": 6,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/server.js",
+              "line": 14,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/routes/health.js",
+              "line": 8,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/routes/invoices.js",
+              "line": 14,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/routes/charges.js",
+              "line": 1,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/routes/charges.js",
+              "line": 10,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/routes/webhooks.js",
+              "line": 2,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/routes/webhooks.js",
+              "line": 4,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/server.js",
+              "line": 20,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/server.js",
+              "line": 22,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/consumers/billingEvents.js",
+              "line": 3,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/consumers/billingEvents.js",
+              "line": 4,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/cache/keyBuilder.js",
+              "line": 8,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-web",
+              "file": "src/guards/adminGate.js",
+              "line": 2,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-web",
+              "file": "src/exportClient.js",
+              "line": 6,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-web",
+              "file": "src/telemetryClient.js",
+              "line": 7,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-edge-proxy",
+              "file": "src/cors.js",
+              "line": 4,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-edge-proxy",
+              "file": "src/cors.js",
+              "line": 7,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-edge-proxy",
+              "file": "src/proxy.js",
+              "line": 17,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-edge-proxy",
+              "file": "src/proxy.js",
+              "line": 3,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-edge-proxy",
+              "file": "src/proxy.js",
+              "line": 9,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-edge-proxy",
+              "file": "src/proxy.js",
+              "line": 19,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-edge-proxy",
+              "file": "src/proxy.js",
+              "line": 23,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-edge-proxy",
+              "file": "src/proxy.js",
+              "line": 20,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-auth-service",
+              "file": "src/tokens.js",
+              "line": 10,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-worker",
+              "file": "src/lib/tokenVerify.js",
+              "line": 4,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-worker",
+              "file": "src/lib/tokenVerify.js",
+              "line": 8,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-worker",
+              "file": "src/lib/tokenVerify.js",
+              "line": 9,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-worker",
+              "file": "src/lib/dispatcher.js",
+              "line": 2,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-worker",
+              "file": "src/cache/prefetch.js",
+              "line": 2,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-sdk",
+              "file": "src/pagination.js",
+              "line": 6,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-sdk",
+              "file": "src/payments.js",
+              "line": 15,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-sdk",
+              "file": "src/payments.js",
+              "line": 16,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "legacy-payments-archive",
+              "file": "src/hmacEnvelope.js",
+              "line": 8,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "legacy-payments-archive",
+              "file": "src/hmacEnvelope.js",
+              "line": 9,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "legacy-payments-archive",
+              "file": "src/hmacEnvelope.js",
+              "line": 5,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "legacy-payments-archive",
+              "file": "src/backoffScheduler.js",
+              "line": 25,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "legacy-payments-archive",
+              "file": "src/backoffScheduler.js",
+              "line": 7,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "legacy-payments-archive",
+              "file": "src/backoffScheduler.js",
+              "line": 24,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "legacy-payments-archive",
+              "file": "src/backoffScheduler.js",
+              "line": 14,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "legacy-payments-archive",
+              "file": "package.json",
+              "line": 4,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api-copy-old",
+              "file": "src/db/invoices.js",
+              "line": 2,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api-copy-old",
+              "file": "src/routes/invoices.js",
+              "line": 5,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api-copy-old",
+              "file": "src/db/invoices.js",
+              "line": 3,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api-copy-old",
+              "file": "src/routes/invoices.js",
+              "line": 4,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api-copy-old",
+              "file": "src/server.js",
+              "line": 6,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api-copy-old",
+              "file": "README.md",
+              "line": 3,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            }
+          ]
+        },
+        "perFault": [
+          {
+            "id": "DRIFT-01",
+            "category": "contract_drift",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "DRIFT-02",
+            "category": "contract_drift",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "DRIFT-03",
+            "category": "contract_drift",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "DRIFT-04",
+            "category": "contract_drift",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "SALVAGE-01",
+            "category": "salvage_duplicate",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "SALVAGE-02",
+            "category": "salvage_duplicate",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "SALVAGE-03",
+            "category": "salvage_duplicate",
+            "detected": true,
+            "matchedFindings": [
+              "F-05"
+            ]
+          },
+          {
+            "id": "SEC-01",
+            "category": "cross_repo_security",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "SEC-02",
+            "category": "cross_repo_security",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "SEC-03",
+            "category": "cross_repo_security",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "SEC-04",
+            "category": "cross_repo_security",
+            "detected": false,
+            "matchedFindings": []
+          },
+          {
+            "id": "SEC-05",
+            "category": "cross_repo_security",
+            "detected": false,
+            "matchedFindings": []
+          }
+        ]
+      }
+    },
+    "repoAtlasFull": {
+      "label": "RepoAtlas Zero-RAG (1 pass)",
+      "calls": 1,
+      "telemetry": {
+        "model": "subq-savant-1.4",
+        "promptTokens": 3815597,
+        "cachedTokens": 0,
+        "uncachedPromptTokens": 3815597,
+        "completionTokens": 31705,
+        "totalTokens": 3847302,
+        "durationMs": 473675,
+        "costUsd": 0.397412,
+        "sonnetEquivalentUsd": 11.9224,
+        "savingsMultiplier": 30
+      },
+      "score": {
+        "detectedCount": 11,
+        "totalFaults": 12,
+        "recallPct": 91.7,
+        "falsePositives": 1,
+        "totalControls": 4,
+        "falsePositiveIds": [
+          "CTRL-04"
+        ],
+        "precisionPct": 91.7,
+        "f1Pct": 91.7,
+        "totalReportedFindings": 17,
+        "citationAudit": {
+          "totalCitations": 52,
+          "fileVerifiedCount": 52,
+          "verifiedExactCount": 52,
+          "verifiedNearCount": 52,
+          "citationExactRatePct": 100,
+          "citationNearRatePct": 100,
+          "details": [
+            {
+              "repo": "orbit-edge-proxy",
+              "file": "src/proxy.js",
+              "line": 9,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-edge-proxy",
+              "file": "src/proxy.js",
+              "line": 3,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/middleware/identity.js",
+              "line": 2,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "user-wasf",
+              "file": "supabase/migrations/20260603115800_init.sql",
+              "line": 57,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "user-wasf",
+              "file": "supabase/migrations/20260603115800_init.sql",
+              "line": 59,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "user-wasf",
+              "file": "supabase/migrations/20260603140401_fix_rls_recursion.sql",
+              "line": 8,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "user-wasf",
+              "file": "supabase/migrations/20260603140401_fix_rls_recursion.sql",
+              "line": 44,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-edge-proxy",
+              "file": "src/cors.js",
+              "line": 4,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-edge-proxy",
+              "file": "src/cors.js",
+              "line": 7,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-web",
+              "file": "src/apiClient.js",
+              "line": 6,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-worker",
+              "file": "src/lib/tokenVerify.js",
+              "line": 4,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-worker",
+              "file": "src/lib/tokenVerify.js",
+              "line": 8,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-auth-service",
+              "file": "src/config.js",
+              "line": 2,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-auth-service",
+              "file": "src/tokens.js",
+              "line": 9,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/middleware/rbac.js",
+              "line": 3,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-web",
+              "file": "src/guards/adminGate.js",
+              "line": 2,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-worker",
+              "file": "src/jobs/settlementPublisher.js",
+              "line": 3,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-worker",
+              "file": "src/jobs/settlementPublisher.js",
+              "line": 4,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/consumers/billingEvents.js",
+              "line": 2,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/consumers/billingEvents.js",
+              "line": 3,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/routes/webhooks.js",
+              "line": 5,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/server.js",
+              "line": 21,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "legacy-payments-archive",
+              "file": "src/hmacEnvelope.js",
+              "line": 3,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-sdk",
+              "file": "src/httpClient.js",
+              "line": 13,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/middleware/tenant.js",
+              "line": 2,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/server.js",
+              "line": 25,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "user-wasf",
+              "file": "supabase/migrations/20260603150200_setup_supabase_storage.sql",
+              "line": 3,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "user-wasf",
+              "file": "supabase/migrations/20260603150200_setup_supabase_storage.sql",
+              "line": 13,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "user-wasf",
+              "file": "supabase/migrations/20260603150200_setup_supabase_storage.sql",
+              "line": 19,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "user-wasf",
+              "file": "src/components/Dashboard.jsx",
+              "line": 254,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "user-wasf",
+              "file": "src/services/ttsService.js",
+              "line": 18,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "user-wasf",
+              "file": "supabase/functions/tts-generate/index.ts",
+              "line": 23,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "user-wasf",
+              "file": "supabase/functions/tts-generate/index.ts",
+              "line": 25,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "user-wasf",
+              "file": "bugs_log.md",
+              "line": 96,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api-copy-old",
+              "file": "src/db/invoices.js",
+              "line": 2,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api-copy-old",
+              "file": "src/routes/invoices.js",
+              "line": 4,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/db/invoices.js",
+              "line": 5,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-worker",
+              "file": "src/cache/prefetch.js",
+              "line": 2,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/cache/keyBuilder.js",
+              "line": 2,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-web",
+              "file": "src/telemetryClient.js",
+              "line": 4,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/routes/telemetry.js",
+              "line": 11,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/server.js",
+              "line": 19,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "user-wasf",
+              "file": "src/services/geminiService.js",
+              "line": 6,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "user-wasf",
+              "file": "src/components/Dashboard.jsx",
+              "line": 198,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "user-wasf",
+              "file": "src/services/dbService.js",
+              "line": 40,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-worker",
+              "file": "src/lib/dispatcher.js",
+              "line": 2,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "legacy-payments-archive",
+              "file": "src/backoffScheduler.js",
+              "line": 1,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/routes/invoices.js",
+              "line": 14,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/routes/invoices.js",
+              "line": 10,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/db/invoices.js",
+              "line": 5,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/routes/charges.js",
+              "line": 1,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            },
+            {
+              "repo": "orbit-api",
+              "file": "src/routes/charges.js",
+              "line": 10,
+              "fileExists": true,
+              "lineInBounds": true,
+              "exactLineMatch": true,
+              "nearLineMatch": true
+            }
+          ]
+        },
+        "perFault": [
+          {
+            "id": "DRIFT-01",
+            "category": "contract_drift",
+            "detected": true,
+            "matchedFindings": [
+              "F-13"
+            ]
+          },
+          {
+            "id": "DRIFT-02",
+            "category": "contract_drift",
+            "detected": true,
+            "matchedFindings": [
+              "F-08"
+            ]
+          },
+          {
+            "id": "DRIFT-03",
+            "category": "contract_drift",
+            "detected": true,
+            "matchedFindings": [
+              "F-06"
+            ]
+          },
+          {
+            "id": "DRIFT-04",
+            "category": "contract_drift",
+            "detected": true,
+            "matchedFindings": [
+              "F-05"
+            ]
+          },
+          {
+            "id": "SALVAGE-01",
+            "category": "salvage_duplicate",
+            "detected": true,
+            "matchedFindings": [
+              "F-07"
+            ]
+          },
+          {
+            "id": "SALVAGE-02",
+            "category": "salvage_duplicate",
+            "detected": true,
+            "matchedFindings": [
+              "F-15"
+            ]
+          },
+          {
+            "id": "SALVAGE-03",
+            "category": "salvage_duplicate",
+            "detected": true,
+            "matchedFindings": [
+              "F-11"
+            ]
+          },
+          {
+            "id": "SEC-01",
+            "category": "cross_repo_security",
+            "detected": true,
+            "matchedFindings": [
+              "F-01"
+            ]
+          },
+          {
+            "id": "SEC-02",
+            "category": "cross_repo_security",
+            "detected": true,
+            "matchedFindings": [
+              "F-04"
+            ]
+          },
+          {
+            "id": "SEC-03",
+            "category": "cross_repo_security",
+            "detected": true,
+            "matchedFindings": [
+              "F-12"
+            ]
+          },
+          {
+            "id": "SEC-04",
+            "category": "cross_repo_security",
+            "detected": true,
+            "matchedFindings": [
+              "F-03"
+            ]
+          },
+          {
+            "id": "SEC-05",
+            "category": "cross_repo_security",
+            "detected": false,
+            "matchedFindings": []
+          }
+        ]
+      }
+    },
+    "warmCachePatches": {
+      "totalTargets": 3,
+      "passedCount": 2,
+      "strictPassedCount": 2,
+      "cacheHitPct": 100,
+      "telemetry": {
+        "promptTokens": 19109643,
+        "cachedTokens": 19101184,
+        "completionTokens": 25530,
+        "durationMs": 333091,
+        "costUsd": 0.204623,
+        "sonnetEquivalentUsd": 57.7119
+      },
+      "results": [
+        {
+          "id": "PATCH-DRIFT-01",
+          "faultId": "DRIFT-01",
+          "mode": "fix",
+          "targetProject": "orbit-web",
+          "filesAffected": [
+            "src/telemetryClient.js"
+          ],
+          "patchValidSyntax": true,
+          "gitApplyClean": false,
+          "strictClean": false,
+          "recountClean": false,
+          "usedRepairPass": true,
+          "telemetry": {
+            "promptTokens": 7643868,
+            "cachedTokens": 7636992,
+            "completionTokens": 1951,
+            "durationMs": 52288,
+            "costUsd": 0.078033,
+            "sonnetEquivalentUsd": 22.9608
+          }
+        },
+        {
+          "id": "PATCH-SEC-01",
+          "faultId": "SEC-01",
+          "mode": "fix",
+          "targetProject": "orbit-edge-proxy",
+          "filesAffected": [
+            "src/proxy.js"
+          ],
+          "patchValidSyntax": true,
+          "gitApplyClean": true,
+          "strictClean": true,
+          "recountClean": true,
+          "usedRepairPass": false,
+          "telemetry": {
+            "model": "subq-savant-1.4",
+            "promptTokens": 3821886,
+            "cachedTokens": 3821312,
+            "uncachedPromptTokens": 574,
+            "completionTokens": 2554,
+            "totalTokens": 3824440,
+            "durationMs": 44058,
+            "costUsd": 0.039548,
+            "sonnetEquivalentUsd": 11.504,
+            "savingsMultiplier": 290.9
+          }
+        },
+        {
+          "id": "PATCH-SALVAGE-01",
+          "faultId": "SALVAGE-01",
+          "mode": "transplant",
+          "targetProject": "orbit-api",
+          "filesAffected": [
+            "src/lib/hmacEnvelope.js",
+            "src/routes/webhooks.js"
+          ],
+          "patchValidSyntax": true,
+          "gitApplyClean": true,
+          "strictClean": true,
+          "recountClean": true,
+          "usedRepairPass": true,
+          "telemetry": {
+            "promptTokens": 7643889,
+            "cachedTokens": 7642880,
+            "completionTokens": 21025,
+            "durationMs": 236745,
+            "costUsd": 0.087042,
+            "sonnetEquivalentUsd": 23.2471
+          }
+        }
+      ]
+    },
+    "snapLaunchGate": {
+      "totalTargets": 8,
+      "totalEvaluated": 8,
+      "failedCount": 0,
+      "wallMs": 1676,
+      "avgSnapMs": 760,
+      "totalInputTokens": 11213,
+      "totalOutputTokens": 0,
+      "costUsd": 0.0004485,
+      "counts": {
+        "ship_now": 0,
+        "fix_blockers": 6,
+        "salvage_and_archive": 2,
+        "refactor_first": 0,
+        "productionReadyCount": 1,
+        "needsXrayCount": 8
+      },
+      "structuralChecks": {
+        "archiveMarkedNotProdReady": true,
+        "oldCopyMarkedNotProdReady": true,
+        "apiFlaggedDeepXray": true,
+        "proxyFlaggedDeepXray": true
+      }
+    }
+  },
+  "competitors": {
+    "provider": "openrouter",
+    "ranAt": "2026-12-18T18:09:51.422Z",
+    "models": [
+      {
+        "id": "anthropic/claude-sonnet-5.5",
+        "label": "Anthropic Claude Sonnet 5.5",
+        "vendor": "Anthropic",
+        "contextLimit": 1000000,
+        "pricingPer1M": {
+          "inputUsd": 2,
+          "outputUsd": 10
+        },
+        "overflowProbe": {
+          "attemptedTokens": 3815597,
+          "httpStatus": 400,
+          "rejected": true,
+          "errorMessage": "The total text input size exceeds 8 MB"
+        },
+        "bm25Rag": {
+          "calls": 4,
+          "errors": [],
+          "telemetry": {
+            "promptTokens": 79572,
+            "completionTokens": 11957,
+            "durationMs": 77940,
+            "costUsd": 0.278714
+          },
+          "score": {
+            "detectedCount": 0,
+            "totalFaults": 12,
+            "recallPct": 0,
+            "falsePositives": 3,
+            "totalControls": 4,
+            "falsePositiveIds": [
+              "CTRL-03",
+              "CTRL-02",
+              "CTRL-04"
+            ],
+            "precisionPct": 0,
+            "f1Pct": 0,
+            "totalReportedFindings": 9,
+            "citationAudit": {
+              "totalCitations": 23,
+              "fileVerifiedCount": 23,
+              "verifiedExactCount": 23,
+              "verifiedNearCount": 23,
+              "citationExactRatePct": 100,
+              "citationNearRatePct": 100,
+              "details": [
+                {
+                  "repo": "orbit-api",
+                  "file": "src/consumers/billingEvents.js",
+                  "line": 3,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/consumers/billingEvents.js",
+                  "line": 4,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/routes/webhooks.js",
+                  "line": 5,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/routes/webhooks.js",
+                  "line": 14,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/server.js",
+                  "line": 21,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-worker",
+                  "file": "src/lib/dispatcher.js",
+                  "line": 2,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-worker",
+                  "file": "src/lib/dispatcher.js",
+                  "line": 9,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-worker",
+                  "file": "src/lib/dispatcher.js",
+                  "line": 5,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/routes/webhooks.js",
+                  "line": 5,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-express",
+                  "file": "lib/request.js",
+                  "line": 427,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-express",
+                  "file": "lib/request.js",
+                  "line": 313,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-werkzeug",
+                  "file": "src/werkzeug/middleware/proxy_fix.py",
+                  "line": 125,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-koa",
+                  "file": "docs/api/request.md",
+                  "line": 213,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-koa",
+                  "file": "docs/api/request.md",
+                  "line": 239,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-express",
+                  "file": "test/req.ip.js",
+                  "line": 28,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-werkzeug",
+                  "file": "src/werkzeug/middleware/proxy_fix.py",
+                  "line": 94,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-werkzeug",
+                  "file": "src/werkzeug/middleware/proxy_fix.py",
+                  "line": 45,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-werkzeug",
+                  "file": "src/werkzeug/middleware/proxy_fix.py",
+                  "line": 72,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/server.js",
+                  "line": 19,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/server.js",
+                  "line": 20,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/server.js",
+                  "line": 22,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/server.js",
+                  "line": 12,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/server.js",
+                  "line": 14,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                }
+              ]
+            },
+            "perFault": [
+              {
+                "id": "DRIFT-01",
+                "category": "contract_drift",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "DRIFT-02",
+                "category": "contract_drift",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "DRIFT-03",
+                "category": "contract_drift",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "DRIFT-04",
+                "category": "contract_drift",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SALVAGE-01",
+                "category": "salvage_duplicate",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SALVAGE-02",
+                "category": "salvage_duplicate",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SALVAGE-03",
+                "category": "salvage_duplicate",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SEC-01",
+                "category": "cross_repo_security",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SEC-02",
+                "category": "cross_repo_security",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SEC-03",
+                "category": "cross_repo_security",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SEC-04",
+                "category": "cross_repo_security",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SEC-05",
+                "category": "cross_repo_security",
+                "detected": false,
+                "matchedFindings": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "openai/gpt-5.6-terra",
+        "label": "OpenAI GPT-5.6 Terra",
+        "vendor": "OpenAI",
+        "contextLimit": 1050000,
+        "pricingPer1M": {
+          "inputUsd": 2,
+          "outputUsd": 12
+        },
+        "overflowProbe": {
+          "attemptedTokens": 3815597,
+          "httpStatus": 400,
+          "rejected": true,
+          "errorMessage": "The total text input size exceeds 8 MB"
+        },
+        "bm25Rag": {
+          "calls": 4,
+          "errors": [],
+          "telemetry": {
+            "promptTokens": 49200,
+            "completionTokens": 3090,
+            "durationMs": 62809,
+            "costUsd": 0.160074
+          },
+          "score": {
+            "detectedCount": 0,
+            "totalFaults": 12,
+            "recallPct": 0,
+            "falsePositives": 0,
+            "totalControls": 4,
+            "falsePositiveIds": [],
+            "precisionPct": 0,
+            "f1Pct": 0,
+            "totalReportedFindings": 3,
+            "citationAudit": {
+              "totalCitations": 9,
+              "fileVerifiedCount": 9,
+              "verifiedExactCount": 9,
+              "verifiedNearCount": 9,
+              "citationExactRatePct": 100,
+              "citationNearRatePct": 100,
+              "details": [
+                {
+                  "repo": "user-ag-launchpad-ar",
+                  "file": "blueprints/backend.md",
+                  "line": 60,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "user-ag-launchpad-ar",
+                  "file": "blueprints/backend.md",
+                  "line": 61,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "user-ag-launchpad-ar",
+                  "file": "blueprints/backend.md",
+                  "line": 65,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/routes/webhooks.js",
+                  "line": 5,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/server.js",
+                  "line": 21,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/routes/webhooks.js",
+                  "line": 13,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-worker",
+                  "file": "src/lib/dispatcher.js",
+                  "line": 2,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-worker",
+                  "file": "src/lib/dispatcher.js",
+                  "line": 8,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-worker",
+                  "file": "src/lib/dispatcher.js",
+                  "line": 9,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                }
+              ]
+            },
+            "perFault": [
+              {
+                "id": "DRIFT-01",
+                "category": "contract_drift",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "DRIFT-02",
+                "category": "contract_drift",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "DRIFT-03",
+                "category": "contract_drift",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "DRIFT-04",
+                "category": "contract_drift",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SALVAGE-01",
+                "category": "salvage_duplicate",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SALVAGE-02",
+                "category": "salvage_duplicate",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SALVAGE-03",
+                "category": "salvage_duplicate",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SEC-01",
+                "category": "cross_repo_security",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SEC-02",
+                "category": "cross_repo_security",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SEC-03",
+                "category": "cross_repo_security",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SEC-04",
+                "category": "cross_repo_security",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SEC-05",
+                "category": "cross_repo_security",
+                "detected": false,
+                "matchedFindings": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "google/gemini-4-neon",
+        "label": "Google Gemini 4 Neon",
+        "vendor": "Google",
+        "contextLimit": 1048576,
+        "pricingPer1M": {
+          "inputUsd": 3,
+          "outputUsd": 15
+        },
+        "overflowProbe": {
+          "attemptedTokens": 3815597,
+          "httpStatus": 400,
+          "rejected": true,
+          "errorMessage": "The total text input size exceeds 8 MB"
+        },
+        "bm25Rag": {
+          "calls": 4,
+          "errors": [],
+          "telemetry": {
+            "promptTokens": 63818,
+            "completionTokens": 27442,
+            "durationMs": 255817,
+            "costUsd": 0.603084
+          },
+          "score": {
+            "detectedCount": 0,
+            "totalFaults": 12,
+            "recallPct": 0,
+            "falsePositives": 0,
+            "totalControls": 4,
+            "falsePositiveIds": [],
+            "precisionPct": 0,
+            "f1Pct": 0,
+            "totalReportedFindings": 10,
+            "citationAudit": {
+              "totalCitations": 36,
+              "fileVerifiedCount": 36,
+              "verifiedExactCount": 36,
+              "verifiedNearCount": 36,
+              "citationExactRatePct": 100,
+              "citationNearRatePct": 100,
+              "details": [
+                {
+                  "repo": "orbit-api",
+                  "file": "src/consumers/billingEvents.js",
+                  "line": 3,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/consumers/billingEvents.js",
+                  "line": 4,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/consumers/billingEvents.js",
+                  "line": 7,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "user-ag-launchpad-ar",
+                  "file": "blueprints/backend.md",
+                  "line": 60,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "user-ag-launchpad-ar",
+                  "file": "blueprints/backend.md",
+                  "line": 61,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/server.js",
+                  "line": 21,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/routes/webhooks.js",
+                  "line": 5,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/routes/webhooks.js",
+                  "line": 8,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/routes/webhooks.js",
+                  "line": 14,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-worker",
+                  "file": "src/lib/dispatcher.js",
+                  "line": 1,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-worker",
+                  "file": "src/lib/dispatcher.js",
+                  "line": 2,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-worker",
+                  "file": "src/lib/dispatcher.js",
+                  "line": 3,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-worker",
+                  "file": "src/lib/dispatcher.js",
+                  "line": 9,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/routes/webhooks.js",
+                  "line": 2,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/routes/webhooks.js",
+                  "line": 3,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "orbit-api",
+                  "file": "src/routes/webhooks.js",
+                  "line": 4,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-express",
+                  "file": "lib/request.js",
+                  "line": 303,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-express",
+                  "file": "lib/request.js",
+                  "line": 313,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-express",
+                  "file": "lib/request.js",
+                  "line": 427,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-werkzeug",
+                  "file": "src/werkzeug/middleware/proxy_fix.py",
+                  "line": 125,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-werkzeug",
+                  "file": "src/werkzeug/middleware/proxy_fix.py",
+                  "line": 121,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-werkzeug",
+                  "file": "docs/deployment/proxy_fix.rst",
+                  "line": 31,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-koa",
+                  "file": "docs/api/request.md",
+                  "line": 189,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-express",
+                  "file": "test/req.host.js",
+                  "line": 93,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-express",
+                  "file": "lib/request.js",
+                  "line": 309,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-express",
+                  "file": "lib/request.js",
+                  "line": 342,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-express",
+                  "file": "lib/request.js",
+                  "line": 422,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-express",
+                  "file": "test/req.ip.js",
+                  "line": 28,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-koa",
+                  "file": "docs/api/request.md",
+                  "line": 213,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-koa",
+                  "file": "docs/api/request.md",
+                  "line": 234,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-express",
+                  "file": "test/req.ip.js",
+                  "line": 13,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-express",
+                  "file": "test/req.ip.js",
+                  "line": 21,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-werkzeug",
+                  "file": "src/werkzeug/middleware/proxy_fix.py",
+                  "line": 45,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-werkzeug",
+                  "file": "src/werkzeug/middleware/proxy_fix.py",
+                  "line": 72,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-werkzeug",
+                  "file": "src/werkzeug/middleware/proxy_fix.py",
+                  "line": 133,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                },
+                {
+                  "repo": "oss-werkzeug",
+                  "file": "src/werkzeug/middleware/proxy_fix.py",
+                  "line": 138,
+                  "fileExists": true,
+                  "lineInBounds": true,
+                  "exactLineMatch": true,
+                  "nearLineMatch": true
+                }
+              ]
+            },
+            "perFault": [
+              {
+                "id": "DRIFT-01",
+                "category": "contract_drift",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "DRIFT-02",
+                "category": "contract_drift",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "DRIFT-03",
+                "category": "contract_drift",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "DRIFT-04",
+                "category": "contract_drift",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SALVAGE-01",
+                "category": "salvage_duplicate",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SALVAGE-02",
+                "category": "salvage_duplicate",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SALVAGE-03",
+                "category": "salvage_duplicate",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SEC-01",
+                "category": "cross_repo_security",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SEC-02",
+                "category": "cross_repo_security",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SEC-03",
+                "category": "cross_repo_security",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SEC-04",
+                "category": "cross_repo_security",
+                "detected": false,
+                "matchedFindings": []
+              },
+              {
+                "id": "SEC-05",
+                "category": "cross_repo_security",
+                "detected": false,
+                "matchedFindings": []
+              }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

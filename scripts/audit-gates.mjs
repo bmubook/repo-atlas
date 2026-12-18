@@ -14,13 +14,18 @@ async function runAuditGates() {
   const localeFiles = (await fs.readdir(path.join(ROOT_DIR, 'public', 'i18n', 'locales')))
     .filter((f) => f.endsWith('.js'))
     .map((f) => path.join(ROOT_DIR, 'public', 'i18n', 'locales', f));
+  const benchDir = path.join(ROOT_DIR, 'benchmarks');
+  const benchFiles = (await fs.readdir(benchDir).catch(() => []))
+    .filter((f) => f.endsWith('.mjs'))
+    .map((f) => path.join(benchDir, f));
   const jsTargets = [
     path.join(ROOT_DIR, 'server.js'),
     path.join(ROOT_DIR, 'cli.js'),
     path.join(ROOT_DIR, 'public', 'app.js'),
     path.join(ROOT_DIR, 'public', 'i18n', 'index.js'),
     ...srcFiles,
-    ...localeFiles
+    ...localeFiles,
+    ...benchFiles
   ];
   for (const fp of jsTargets) {
     execFileSync(process.execPath, ['--check', fp], { stdio: 'pipe' });

@@ -56,6 +56,25 @@ Les outils RAG classiques fragmentent le code et manquent la vue d’ensemble : 
 
 ![Consommation SubQ Console vérifiée (Savant 1.4 + Snap 1.3)](./docs/screenshots/subq-usage.jpg)
 
+### Benchmark de précision reproductible (`3,82 M` sans RAG vs BM25 RAG vs Mono-dépôt vs Claude / GPT / Gemini)
+
+Évalué sur **16 dépôts (`1 603` fichiers, `3 815 597` jetons réels Savant 1.4 en 1 passe, `0` fichier tronqué, `17` secrets masqués localement)** sur **12 défauts inter-dépôts** + **4 contrôles sains** ([méthodologie](./benchmarks/README.md) · [résultats bruts](./benchmarks/results/latest.json)) :
+
+![Benchmark de précision inter-dépôts RepoAtlas](./docs/screenshots/benchmark-comparison.svg)
+
+| Système / Modèle | Contexte max | Portefeuille `3,82 M` en 1 passe | Rappel | Faux positifs | `file:line` vérifiés | Coût (USD) |
+|---|---:|---:|---:|---:|---:|---:|
+| **RepoAtlas Zero-RAG (`subq-savant-1.4`)** | **`4 194 304`** | **Accepté (`3 815 597` jetons)** | **`11 / 12` (`91,7%`)** | **`1 / 4`** (`91,7%` préc.) | **`52 / 52` (`100%`)** | **`$0.3974`** (`30×` moins cher) |
+| BM25 Top-12 RAG (`subq-savant-1.4`) | `4 194 304` | — (4 appels, `52 760` jetons) | `0 / 12` (`0,0%`) | `2 / 4` | `31 / 31` (`100%`) | `$0.0104` |
+| Isolation mono-dépôt (`subq-savant-1.4`) | `4 194 304` | — (8 appels, `13 247` jetons) | `1 / 12` (`8,3%`) | `4 / 4` (`20,0%` préc.) | `52 / 52` (`100%`) | `$0.0199` |
+| **Anthropic Claude Sonnet 5.5** *(OpenRouter)* | `1 000 000` | **Rejeté `HTTP 400`** | `0 / 12` (`0,0%` RAG) | `3 / 4` | `23 / 23` (`100%`) | `$0.2787` (RAG) |
+| **OpenAI GPT-5.6 Terra** *(OpenRouter)* | `1 050 000` | **Rejeté `HTTP 400`** | `0 / 12` (`0,0%` RAG) | `0 / 4` | `9 / 9` (`100%`) | `$0.1601` (RAG) |
+| **Google Gemini 4 Neon** *(OpenRouter)* | `1 048 576` | **Rejeté `HTTP 400`** | `0 / 12` (`0,0%` RAG) | `0 / 4` | `36 / 36` (`100%`) | `$0.6031` (RAG) |
+
+- **Patchs en cache + `git apply --check` :** **`2 / 3`** patchs propres (`100%` cache hit arrondi, `19 101 184 / 19 109 643` jetons · `$0.0395` / `290,9×` moins cher sur `PATCH-SEC-01`).
+- **Portail parallèle SubQ Snap 1.3 :** **`8 / 8`** dépôts en **`1 676 ms`** (`760 ms`/dépôt · **`$0` sortie** · `$0.0004485`).
+- **Reproduire :** `npm run benchmark:offline` ou `SUBQ_API_KEY=... npm run benchmark:subq`.
+
 > Conçu pour le concours SubQ Contextmaxxing — [`https://subq.ai/contextmax`](https://subq.ai/contextmax) (`#BuiltWithSavant` `#contest` `@subquadratic`).
 
 ---

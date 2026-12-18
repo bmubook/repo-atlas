@@ -1833,6 +1833,60 @@ async function runTests() {
     );
 
     console.log(`✓ Test 17 passed: Contextual ? help (${helpIds17.length} triggers) & quick-start guide verified`);
+
+    // Test 18: Offline unit checks for benchmarks/bm25.mjs & benchmarks/scorer.mjs
+    const { buildBm25Index, evaluateBm25RetrievalCoverage } = await import('../benchmarks/bm25.mjs');
+    const { scoreFindings } = await import('../benchmarks/scorer.mjs');
+    const { GROUND_TRUTH_FAULTS, NEGATIVE_CONTROLS } = await import('../benchmarks/ground-truth.mjs');
+
+    const demoBenchProjects = [
+      { name: 'pulse-api', path: path.join(ROOT_DIR, 'demo-workspace', 'pulse-api') },
+      { name: 'pulse-web', path: path.join(ROOT_DIR, 'demo-workspace', 'pulse-web') }
+    ];
+    const demoIdx = await buildBm25Index(demoBenchProjects, { chunkLines: 40, strideLines: 30 });
+    assert.ok(demoIdx.totalDocs >= 4, 'BM25 index must chunk demo-workspace files');
+
+    const bm25SelfCheck = evaluateBm25RetrievalCoverage(demoIdx, GROUND_TRUTH_FAULTS.slice(0, 2), { topK: 5 });
+    assert.equal(bm25SelfCheck.totalFaults, 2);
+
+    const benchSandbox = await fs.mkdtemp(path.join(os.tmpdir(), 'repoatlas-bench-unit-'));
+    try {
+      const apiDir = path.join(benchSandbox, 'orbit-api', 'src', 'routes');
+      const webDir = path.join(benchSandbox, 'orbit-web', 'src');
+      await fs.mkdir(apiDir, { recursive: true });
+      await fs.mkdir(webDir, { recursive: true });
+      await fs.writeFile(path.join(apiDir, 'telemetry.js'), "export const R = '/api/v1/telemetry/summary';\n", 'utf8');
+      await fs.writeFile(path.join(webDir, 'telemetryClient.js'), "export const U = '/api/v2/telemetry/summary';\n", 'utf8');
+
+      const repoMap = new Map([
+        ['orbit-api', path.join(benchSandbox, 'orbit-api')],
+        ['orbit-web', path.join(benchSandbox, 'orbit-web')]
+      ]);
+      const scoreUnit = await scoreFindings({
+        findings: [
+          {
+            id: 'U-1',
+            title: 'Telemetry endpoint version mismatch (/api/v2/telemetry/summary vs /api/v1/telemetry/summary)',
+            involvedProjects: ['orbit-web', 'orbit-api'],
+            evidence: [
+              { repo: 'orbit-web', file: 'src/telemetryClient.js', line: 1, quote: '/api/v2/telemetry/summary' },
+              { repo: 'orbit-api', file: 'src/routes/telemetry.js', line: 1, quote: '/api/v1/telemetry/summary' }
+            ]
+          }
+        ],
+        controlVerdicts: [{ id: 'CTRL-01', status: 'safe', reason: 'matched' }],
+        faults: [GROUND_TRUTH_FAULTS[0]],
+        controls: NEGATIVE_CONTROLS,
+        repoPathMap: repoMap
+      });
+      assert.equal(scoreUnit.detectedCount, 1);
+      assert.equal(scoreUnit.falsePositives, 0);
+      assert.equal(scoreUnit.citationAudit.verifiedExactCount, 2);
+      assert.equal(scoreUnit.citationAudit.citationExactRatePct, 100);
+    } finally {
+      await fs.rm(benchSandbox, { recursive: true, force: true }).catch(() => {});
+    }
+    console.log('✓ Test 18 passed: Benchmark BM25 index & mechanical scorer verified offline');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await fs.rm(srvSandbox, { recursive: true, force: true }).catch(() => {});

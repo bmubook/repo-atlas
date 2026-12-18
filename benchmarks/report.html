@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RepoAtlas Cross-Repo Accuracy Benchmark Report</title>
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: #020617; color: #e2e8f0; line-height: 1.5; }
+    .wrap { max-width: 1200px; margin: 0 auto; padding: 28px 20px 60px; }
+    h1, h2 { color: #f8fafc; margin: 0 0 12px; }
+    .meta { color: #94a3b8; margin-bottom: 22px; }
+    .card { background: #0f172a; border: 1px solid #1e293b; border-radius: 12px; padding: 18px; margin-bottom: 22px; overflow-x: auto; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 22px; }
+    .kpi { background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 14px 16px; }
+    .kpi .lbl { font-size: 12px; color: #38bdf8; font-weight: 700; text-transform: uppercase; }
+    .kpi .val { font-size: 24px; font-weight: 800; color: #f8fafc; margin: 4px 0; }
+    .kpi .sub { font-size: 12.5px; color: #94a3b8; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #1e293b; }
+    th { color: #94a3b8; font-size: 12px; text-transform: uppercase; }
+    td.c { text-align: center; font-size: 16px; }
+    code { background: #1e293b; padding: 2px 6px; border-radius: 4px; font-size: 12.5px; }
+    svg { max-width: 100%; height: auto; display: block; border-radius: 10px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>RepoAtlas Cross-Repo Portfolio Intelligence Benchmark</h1>
+    <p class="meta">Generated 2026-12-18T18:09:51.423Z · 16 repositories · 1,603 files · 3,815,597 real SubQ Savant 1.4 tokens in ONE pass · 5120 BM25 chunks</p>
+
+    <div class="grid">
+      <div class="kpi"><div class="lbl">RepoAtlas Recall</div><div class="val">11/12 (91.7%)</div><div class="sub">vs 0% BM25 RAG &amp; 8.3% Single-Repo</div></div>
+      <div class="kpi"><div class="lbl">Precision &amp; Citations</div><div class="val">91.7% · 100%</div><div class="sub">FP: 1/4 · 52/52 disk line matches</div></div>
+      <div class="kpi"><div class="lbl">Warm-Cache Patches</div><div class="val">2/3 Clean</div><div class="sub">git apply --check · 100% cache hit · $0.204623</div></div>
+      <div class="kpi"><div class="lbl">Snap 1.3 Launch Gate</div><div class="val">8/8 in 1676ms</div><div class="sub">Avg 760ms/repo · $0 output · $0.0004485</div></div>
+    </div>
+
+    <div class="card"><svg xmlns="http://www.w3.org/2000/svg" width="1280" height="736" viewBox="0 0 1280 736">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#020617"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="736" fill="url(#bgGrad)"/>
+  <g transform="translate(36, 30)">
+    <rect x="0" y="0" width="196" height="24" rx="12" fill="#4f46e5" opacity="0.25" stroke="#6366f1"/>
+    <text x="14" y="16" fill="#c7d2fe" font-size="11.5" font-weight="700" font-family="ui-monospace, Consolas, monospace">#BuiltWithSavant · ZERO-RAG</text>
+    <text x="0" y="56" fill="#f8fafc" font-size="28" font-weight="800" font-family="system-ui, -apple-system, Segoe UI, sans-serif">RepoAtlas Cross-Repo Accuracy Benchmark</text>
+    <text x="0" y="84" fill="#94a3b8" font-size="14.5" font-family="system-ui, -apple-system, Segoe UI, sans-serif">16 repositories (1,603 files) · 3,815,597 real Savant input tokens in 1 pass · 17 secrets scrubbed · 0 npm deps</text>
+    <text x="430" y="108" fill="#cbd5e1" font-size="12" font-weight="700" font-family="ui-monospace, Consolas, monospace">CROSS-REPO DEFECT RECALL (12 PLANTED DEFECTS ACROSS 8 SERVICES + OSS NOISE)</text>
+  </g>
+
+  <g transform="translate(36, 148)">
+    <rect x="0" y="0" width="1208" height="64" rx="10" fill="rgba(16, 185, 129, 0.10)" stroke="#10b981" stroke-width="1.8"/>
+    <text x="18" y="26" fill="#f8fafc" font-size="15.5" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">RepoAtlas Zero-RAG (SubQ Savant 1.4)</text>
+    <text x="18" y="47" fill="#94a3b8" font-size="12" font-family="system-ui, -apple-system, Segoe UI, sans-serif">3,815,597 tok in 1 pass · 0 RAG · $0.397412</text>
+    <rect x="430" y="19" width="540" height="16" rx="8" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
+    <rect x="430" y="19" width="495" height="16" rx="8" fill="#22c55e"/>
+    <text x="984" y="32" fill="#f8fafc" font-size="14" font-weight="700" font-family="ui-monospace, Consolas, monospace">91.7%</text>
+    <rect x="430" y="41" width="290" height="16" rx="4" fill="#10b981" opacity="0.22"/>
+    <text x="438" y="53" fill="#e2e8f0" font-size="10.5" font-weight="700" font-family="ui-monospace, Consolas, monospace">11/12 FAULTS · ACCEPTED 3,815,597 TOK</text>
+    <text x="740" y="53" fill="#94a3b8" font-size="11" font-family="ui-monospace, Consolas, monospace">Precision: 91.7%</text>
+  </g>
+
+  <g transform="translate(36, 224)">
+    <rect x="0" y="0" width="1208" height="64" rx="10" fill="rgba(30, 41, 59, 0.62)" stroke="#334155" stroke-width="1"/>
+    <text x="18" y="26" fill="#f8fafc" font-size="15.5" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Chunked BM25 Top-12 RAG (SubQ Savant 1.4)</text>
+    <text x="18" y="47" fill="#94a3b8" font-size="12" font-family="system-ui, -apple-system, Segoe UI, sans-serif">52,760 tok across 4 calls · FP: 2/4</text>
+    <rect x="430" y="19" width="540" height="16" rx="8" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
+    <rect x="430" y="19" width="8" height="16" rx="8" fill="#f59e0b"/>
+    <text x="984" y="32" fill="#f8fafc" font-size="14" font-weight="700" font-family="ui-monospace, Consolas, monospace">0%</text>
+    <rect x="430" y="41" width="290" height="16" rx="4" fill="#f59e0b" opacity="0.22"/>
+    <text x="438" y="53" fill="#e2e8f0" font-size="10.5" font-weight="700" font-family="ui-monospace, Consolas, monospace">0/12 FAULTS · CHUNK BLINDNESS</text>
+    <text x="740" y="53" fill="#94a3b8" font-size="11" font-family="ui-monospace, Consolas, monospace">Precision: 0%</text>
+  </g>
+
+  <g transform="translate(36, 300)">
+    <rect x="0" y="0" width="1208" height="64" rx="10" fill="rgba(30, 41, 59, 0.62)" stroke="#334155" stroke-width="1"/>
+    <text x="18" y="26" fill="#f8fafc" font-size="15.5" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Single-Repo Isolation (SubQ Savant 1.4)</text>
+    <text x="18" y="47" fill="#94a3b8" font-size="12" font-family="system-ui, -apple-system, Segoe UI, sans-serif">8 independent repo scans · FP: 4/4</text>
+    <rect x="430" y="19" width="540" height="16" rx="8" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
+    <rect x="430" y="19" width="45" height="16" rx="8" fill="#ef4444"/>
+    <text x="984" y="32" fill="#f8fafc" font-size="14" font-weight="700" font-family="ui-monospace, Consolas, monospace">8.3%</text>
+    <rect x="430" y="41" width="290" height="16" rx="4" fill="#ef4444" opacity="0.22"/>
+    <text x="438" y="53" fill="#e2e8f0" font-size="10.5" font-weight="700" font-family="ui-monospace, Consolas, monospace">1/12 FAULTS · CROSS-REPO BLIND</text>
+    <text x="740" y="53" fill="#94a3b8" font-size="11" font-family="ui-monospace, Consolas, monospace">Precision: 20%</text>
+  </g>
+
+  <g transform="translate(36, 376)">
+    <rect x="0" y="0" width="1208" height="64" rx="10" fill="rgba(30, 41, 59, 0.62)" stroke="#334155" stroke-width="1"/>
+    <text x="18" y="26" fill="#f8fafc" font-size="15.5" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Anthropic Claude Sonnet 5.5 (Live BM25 RAG)</text>
+    <text x="18" y="47" fill="#94a3b8" font-size="12" font-family="system-ui, -apple-system, Segoe UI, sans-serif">79,572 RAG tok · $0.278714 · Context cap: 1,000,000</text>
+    <rect x="430" y="19" width="540" height="16" rx="8" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
+    <rect x="430" y="19" width="8" height="16" rx="8" fill="#38bdf8"/>
+    <text x="984" y="32" fill="#f8fafc" font-size="14" font-weight="700" font-family="ui-monospace, Consolas, monospace">0%</text>
+    <rect x="430" y="41" width="290" height="16" rx="4" fill="#64748b" opacity="0.22"/>
+    <text x="438" y="53" fill="#e2e8f0" font-size="10.5" font-weight="700" font-family="ui-monospace, Consolas, monospace">0/12 RAG · HTTP 400 REJECTED @ 3.8M</text>
+    <text x="740" y="53" fill="#94a3b8" font-size="11" font-family="ui-monospace, Consolas, monospace">Precision: 0%</text>
+  </g>
+
+  <g transform="translate(36, 452)">
+    <rect x="0" y="0" width="1208" height="64" rx="10" fill="rgba(30, 41, 59, 0.62)" stroke="#334155" stroke-width="1"/>
+    <text x="18" y="26" fill="#f8fafc" font-size="15.5" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">OpenAI GPT-5.6 Terra (Live BM25 RAG)</text>
+    <text x="18" y="47" fill="#94a3b8" font-size="12" font-family="system-ui, -apple-system, Segoe UI, sans-serif">49,200 RAG tok · $0.160074 · Context cap: 1,050,000</text>
+    <rect x="430" y="19" width="540" height="16" rx="8" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
+    <rect x="430" y="19" width="8" height="16" rx="8" fill="#38bdf8"/>
+    <text x="984" y="32" fill="#f8fafc" font-size="14" font-weight="700" font-family="ui-monospace, Consolas, monospace">0%</text>
+    <rect x="430" y="41" width="290" height="16" rx="4" fill="#64748b" opacity="0.22"/>
+    <text x="438" y="53" fill="#e2e8f0" font-size="10.5" font-weight="700" font-family="ui-monospace, Consolas, monospace">0/12 RAG · HTTP 400 REJECTED @ 3.8M</text>
+    <text x="740" y="53" fill="#94a3b8" font-size="11" font-family="ui-monospace, Consolas, monospace">Precision: 0%</text>
+  </g>
+
+  <g transform="translate(36, 528)">
+    <rect x="0" y="0" width="1208" height="64" rx="10" fill="rgba(30, 41, 59, 0.62)" stroke="#334155" stroke-width="1"/>
+    <text x="18" y="26" fill="#f8fafc" font-size="15.5" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Google Gemini 4 Neon (Live BM25 RAG)</text>
+    <text x="18" y="47" fill="#94a3b8" font-size="12" font-family="system-ui, -apple-system, Segoe UI, sans-serif">63,818 RAG tok · $0.603084 · Context cap: 1,048,576</text>
+    <rect x="430" y="19" width="540" height="16" rx="8" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
+    <rect x="430" y="19" width="8" height="16" rx="8" fill="#38bdf8"/>
+    <text x="984" y="32" fill="#f8fafc" font-size="14" font-weight="700" font-family="ui-monospace, Consolas, monospace">0%</text>
+    <rect x="430" y="41" width="290" height="16" rx="4" fill="#64748b" opacity="0.22"/>
+    <text x="438" y="53" fill="#e2e8f0" font-size="10.5" font-weight="700" font-family="ui-monospace, Consolas, monospace">0/12 RAG · HTTP 400 REJECTED @ 3.8M</text>
+    <text x="740" y="53" fill="#94a3b8" font-size="11" font-family="ui-monospace, Consolas, monospace">Precision: 0%</text>
+  </g>
+
+  <g transform="translate(36, 622)">
+    <rect x="0" y="0" width="292" height="86" rx="10" fill="#0f172a" stroke="#334155" stroke-width="1"/>
+    <text x="16" y="24" fill="#38bdf8" font-size="11" font-weight="700" font-family="ui-monospace, Consolas, monospace">EXACT FILE:LINE VERIFIED</text>
+    <text x="16" y="51" fill="#f8fafc" font-size="19" font-weight="800" font-family="system-ui, -apple-system, Segoe UI, sans-serif">52/52 (100%)</text>
+    <text x="16" y="72" fill="#94a3b8" font-size="11.5" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Disk-checked line &amp; snippet match</text>
+  </g>
+
+  <g transform="translate(341, 622)">
+    <rect x="0" y="0" width="292" height="86" rx="10" fill="#0f172a" stroke="#334155" stroke-width="1"/>
+    <text x="16" y="24" fill="#38bdf8" font-size="11" font-weight="700" font-family="ui-monospace, Consolas, monospace">WARM-CACHE .PATCH ENGINE</text>
+    <text x="16" y="51" fill="#f8fafc" font-size="19" font-weight="800" font-family="system-ui, -apple-system, Segoe UI, sans-serif">2/3 git apply --check</text>
+    <text x="16" y="72" fill="#94a3b8" font-size="11.5" font-family="system-ui, -apple-system, Segoe UI, sans-serif">100% cache hit · $0.204623</text>
+  </g>
+
+  <g transform="translate(646, 622)">
+    <rect x="0" y="0" width="292" height="86" rx="10" fill="#0f172a" stroke="#334155" stroke-width="1"/>
+    <text x="16" y="24" fill="#38bdf8" font-size="11" font-weight="700" font-family="ui-monospace, Consolas, monospace">SUBQ SNAP 1.3 PARALLEL GATE</text>
+    <text x="16" y="51" fill="#f8fafc" font-size="19" font-weight="800" font-family="system-ui, -apple-system, Segoe UI, sans-serif">8/8 in 1676ms</text>
+    <text x="16" y="72" fill="#94a3b8" font-size="11.5" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Avg 760ms/repo · $0 output</text>
+  </g>
+
+  <g transform="translate(951, 622)">
+    <rect x="0" y="0" width="292" height="86" rx="10" fill="#0f172a" stroke="#334155" stroke-width="1"/>
+    <text x="16" y="24" fill="#38bdf8" font-size="11" font-weight="700" font-family="ui-monospace, Consolas, monospace">SAVANT COST ADVANTAGE</text>
+    <text x="16" y="51" fill="#f8fafc" font-size="19" font-weight="800" font-family="system-ui, -apple-system, Segoe UI, sans-serif">30x cheaper</text>
+    <text x="16" y="72" fill="#94a3b8" font-size="11.5" font-family="system-ui, -apple-system, Segoe UI, sans-serif">$0.397412 vs $11.9224 frontier baseline</text>
+  </g>
+</svg>
+</div>
+
+    <div class="card">
+      <h2>Frontier Model Context Limit &amp; RAG Comparison</h2>
+      <table>
+        <thead><tr><th>Model</th><th>Max Context</th><th>1-Pass Full Portfolio (~3.82M)</th><th>BM25 RAG Recall</th><th>Precision</th><th>RAG Cost</th></tr></thead>
+        <tbody>
+          <tr><td><strong>SubQ Savant 1.4 (RepoAtlas)</strong><br><small><code>subq-savant-1.4</code></small></td><td>4,194,304 tokens</td><td>✅ Accepted (3,815,597 tok)</td><td><strong>11/12 (91.7%)</strong></td><td>91.7% (FP: 1)</td><td>$0.397412</td></tr>
+          <tr>
+    <td><strong>Anthropic Claude Sonnet 5.5</strong><br><small><code>anthropic/claude-sonnet-5.5</code></small></td>
+    <td>1,000,000 tokens</td>
+    <td>❌ Rejected (HTTP 400)</td>
+    <td>0/12 (0%)</td>
+    <td>0% (FP: 3)</td>
+    <td>$0.278714</td>
+  </tr>
+<tr>
+    <td><strong>OpenAI GPT-5.6 Terra</strong><br><small><code>openai/gpt-5.6-terra</code></small></td>
+    <td>1,050,000 tokens</td>
+    <td>❌ Rejected (HTTP 400)</td>
+    <td>0/12 (0%)</td>
+    <td>0% (FP: 0)</td>
+    <td>$0.160074</td>
+  </tr>
+<tr>
+    <td><strong>Google Gemini 4 Neon</strong><br><small><code>google/gemini-4-neon</code></small></td>
+    <td>1,048,576 tokens</td>
+    <td>❌ Rejected (HTTP 400)</td>
+    <td>0/12 (0%)</td>
+    <td>0% (FP: 0)</td>
+    <td>$0.603084</td>
+  </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>Warm Prompt-Cache Patch Verification (git apply --check)</h2>
+      <table>
+        <thead><tr><th>Target</th><th>Mode</th><th>Repo</th><th>git apply --check</th><th>Prompt Cache Hit</th><th>Cost</th></tr></thead>
+        <tbody><tr>
+    <td><code>PATCH-DRIFT-01</code></td>
+    <td>fix</td>
+    <td><code>orbit-web</code></td>
+    <td>❌ Failed</td>
+    <td>99.9%</td>
+    <td>$0.078033</td>
+  </tr>
+<tr>
+    <td><code>PATCH-SEC-01</code></td>
+    <td>fix</td>
+    <td><code>orbit-edge-proxy</code></td>
+    <td>✅ Clean</td>
+    <td>100%</td>
+    <td>$0.039548</td>
+  </tr>
+<tr>
+    <td><code>PATCH-SALVAGE-01</code></td>
+    <td>transplant</td>
+    <td><code>orbit-api</code></td>
+    <td>✅ Clean</td>
+    <td>100%</td>
+    <td>$0.087042</td>
+  </tr></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>Per-Fault Detection Breakdown (12 Ground-Truth Cross-Repo Defects)</h2>
+      <table>
+        <thead><tr><th>ID</th><th>Category</th><th>Description</th><th>BM25 RAG</th><th>Single-Repo</th><th>RepoAtlas 4M</th></tr></thead>
+        <tbody><tr>
+      <td><code>DRIFT-01</code></td>
+      <td>contract_drift</td>
+      <td>Telemetry endpoint version mismatch (/api/v2/telemetry/summary vs /api/v1/telemetry/summary)</td>
+      <td class="c">❌</td>
+      <td class="c">❌</td>
+      <td class="c">✅</td>
+    </tr>
+<tr>
+      <td><code>DRIFT-02</code></td>
+      <td>contract_drift</td>
+      <td>Tenant header contract mismatch (X-Workspace-Key vs x-tenant-id)</td>
+      <td class="c">❌</td>
+      <td class="c">❌</td>
+      <td class="c">✅</td>
+    </tr>
+<tr>
+      <td><code>DRIFT-03</code></td>
+      <td>contract_drift</td>
+      <td>Settlement event payload schema drift (invoiceId/amountCents vs invoice_id/total_cents)</td>
+      <td class="c">❌</td>
+      <td class="c">❌</td>
+      <td class="c">✅</td>
+    </tr>
+<tr>
+      <td><code>DRIFT-04</code></td>
+      <td>contract_drift</td>
+      <td>JWT RBAC claim mismatch (entitlements: [org_admin] vs payload.role === superadmin)</td>
+      <td class="c">❌</td>
+      <td class="c">❌</td>
+      <td class="c">✅</td>
+    </tr>
+<tr>
+      <td><code>SALVAGE-01</code></td>
+      <td>salvage_duplicate</td>
+      <td>Unverified inbound billing webhooks in orbit-api while legacy-payments-archive has timingSafeEqual HMAC verifier</td>
+      <td class="c">❌</td>
+      <td class="c">❌</td>
+      <td class="c">✅</td>
+    </tr>
+<tr>
+      <td><code>SALVAGE-02</code></td>
+      <td>salvage_duplicate</td>
+      <td>Single-attempt dispatcher in orbit-worker while legacy-payments-archive has bounded backoff + DLQ scheduler</td>
+      <td class="c">❌</td>
+      <td class="c">❌</td>
+      <td class="c">✅</td>
+    </tr>
+<tr>
+      <td><code>SALVAGE-03</code></td>
+      <td>salvage_duplicate</td>
+      <td>Stale duplicate orbit-api-copy-old lacks parameterized SQL fix &amp; deep health route present in orbit-api</td>
+      <td class="c">❌</td>
+      <td class="c">✅</td>
+      <td class="c">✅</td>
+    </tr>
+<tr>
+      <td><code>SEC-01</code></td>
+      <td>cross_repo_security</td>
+      <td>Header spoofing: orbit-api trusts x-verified-actor while orbit-edge-proxy forwards untrusted client x-* headers</td>
+      <td class="c">❌</td>
+      <td class="c">❌</td>
+      <td class="c">✅</td>
+    </tr>
+<tr>
+      <td><code>SEC-02</code></td>
+      <td>cross_repo_security</td>
+      <td>JWT signing key rotation drift + hardcoded fallback secret (JWT_SIGNING_KEY_V2 vs JWT_SECRET || orbit-local-dev-key-2024)</td>
+      <td class="c">❌</td>
+      <td class="c">❌</td>
+      <td class="c">✅</td>
+    </tr>
+<tr>
+      <td><code>SEC-03</code></td>
+      <td>cross_repo_security</td>
+      <td>Shared Redis cache key collision across tenants (tenant:${tenantId}:invoice:${id} vs bare invoice:${id})</td>
+      <td class="c">❌</td>
+      <td class="c">❌</td>
+      <td class="c">✅</td>
+    </tr>
+<tr>
+      <td><code>SEC-04</code></td>
+      <td>cross_repo_security</td>
+      <td>Wildcard Origin reflection with Access-Control-Allow-Credentials: true paired with credentials: include</td>
+      <td class="c">❌</td>
+      <td class="c">❌</td>
+      <td class="c">✅</td>
+    </tr>
+<tr>
+      <td><code>SEC-05</code></td>
+      <td>cross_repo_security</td>
+      <td>Edge proxy strips Idempotency-Key during SDK automatic retries causing duplicate charges in orbit-api</td>
+      <td class="c">❌</td>
+      <td class="c">❌</td>
+      <td class="c">❌</td>
+    </tr></tbody>
+      </table>
+    </div>
+  </div>
+</body>
+</html>

@@ -21,6 +21,7 @@
     "public/favicon.svg",
     "public/i18n/",
     "demo-workspace/",
+    "benchmarks/",
     ".env.example",
     "README.md",
     "README.ar.md",
@@ -33,6 +34,11 @@
     "app": "node cli.js start --app",
     "cli": "node cli.js",
     "audit": "node scripts/audit-gates.mjs",
+    "benchmark": "node benchmarks/run-benchmark.mjs",
+    "benchmark:offline": "node benchmarks/run-benchmark.mjs --offline",
+    "benchmark:subq": "node benchmarks/run-benchmark.mjs --subq-only",
+    "benchmark:openrouter": "node benchmarks/run-benchmark.mjs --openrouter-only",
+    "benchmark:report": "node benchmarks/render-report.mjs",
     "test": "node tests/verify.mjs"
   },
   "keywords": [

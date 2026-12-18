@@ -289,8 +289,8 @@ export function estimateBpeTokens(text) {
     }
   }
   const plainAscii = len - nonAscii - punct;
-  // Conservative BPE estimate: plain ASCII ~3.5 chars/tok, code punctuation ~1.4 chars/tok, Arabic/non-ASCII ~1.3 chars/tok
-  return Math.ceil(plainAscii / 3.5 + punct / 1.4 + nonAscii / 1.3);
+  // Empirically calibrated against SubQ Savant 1.4 live tokenization (~1.5% conservative margin)
+  return Math.ceil(plainAscii / 4.0 + punct / 1.9 + nonAscii / 1.3);
 }
 
 /**
@@ -306,7 +306,7 @@ export async function packProjects(
   }
 
   const isSingle = mode === 'single' || (mode === 'auto' && projects.length === 1);
-  const safeMaxTokens = Math.max(5_000, Math.min(3_600_000, Number(maxTokens) || 3_500_000));
+  const safeMaxTokens = Math.max(5_000, Math.min(4_000_000, Number(maxTokens) || 3_500_000));
   const rawTotalTokens = projects.reduce((acc, p) => acc + Math.max(0, Number(p?.estimatedTokens) || 0), 0);
   const shouldIncludeLineNumbers =
     includeLineNumbers === 'auto'

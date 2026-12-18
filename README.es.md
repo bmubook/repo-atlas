@@ -56,6 +56,25 @@ Las herramientas RAG tradicionales fragmentan el código y pierden la visión gl
 
 ![Uso verificado en SubQ Console (Savant 1.4 + Snap 1.3)](./docs/screenshots/subq-usage.jpg)
 
+### Benchmark de precisión reproducible (`3.82M` sin RAG frente a BM25 RAG, Repo Único y Claude / GPT / Gemini)
+
+Evaluado en **16 repositorios (`1,603` archivos, `3,815,597` tokens reales de Savant 1.4 en 1 pasada, `0` archivos truncados, `17` secretos ocultados localmente)** sobre **12 fallos entre repositorios** + **4 controles limpios** ([metodología](./benchmarks/README.md) · [recibo completo](./benchmarks/results/latest.json)):
+
+![Benchmark de precisión entre repositorios RepoAtlas](./docs/screenshots/benchmark-comparison.svg)
+
+| Sistema / Modelo | Contexto máx. | Portafolio `3.82M` en 1 pasada | Detección | Falsos positivos | `file:line` exactos | Costo (USD) |
+|---|---:|---:|---:|---:|---:|---:|
+| **RepoAtlas Zero-RAG (`subq-savant-1.4`)** | **`4,194,304`** | **Aceptado (`3,815,597` tok)** | **`11 / 12` (`91.7%`)** | **`1 / 4`** (`91.7%` prec.) | **`52 / 52` (`100%`)** | **`$0.3974`** (`30×` más barato) |
+| BM25 Top-12 RAG (`subq-savant-1.4`) | `4,194,304` | — (4 llamadas, `52,760` tok) | `0 / 12` (`0.0%`) | `2 / 4` | `31 / 31` (`100%`) | `$0.0104` |
+| Aislamiento por repo (`subq-savant-1.4`) | `4,194,304` | — (8 llamadas, `13,247` tok) | `1 / 12` (`8.3%`) | `4 / 4` (`20.0%` prec.) | `52 / 52` (`100%`) | `$0.0199` |
+| **Anthropic Claude Sonnet 5.5** *(OpenRouter)* | `1,000,000` | **Rechazado `HTTP 400`** | `0 / 12` (`0.0%` RAG) | `3 / 4` | `23 / 23` (`100%`) | `$0.2787` (RAG) |
+| **OpenAI GPT-5.6 Terra** *(OpenRouter)* | `1,050,000` | **Rechazado `HTTP 400`** | `0 / 12` (`0.0%` RAG) | `0 / 4` | `9 / 9` (`100%`) | `$0.1601` (RAG) |
+| **Google Gemini 4 Neon** *(OpenRouter)* | `1,048,576` | **Rechazado `HTTP 400`** | `0 / 12` (`0.0%` RAG) | `0 / 4` | `36 / 36` (`100%`) | `$0.6031` (RAG) |
+
+- **Parches en caché + `git apply --check`:** **`2 / 3`** parches limpios (`100%` cache hit redondeado, `19,101,184 / 19,109,643` tokens · `$0.0395` / `290.9×` más barato en `PATCH-SEC-01`).
+- **Compuerta paralela SubQ Snap 1.3:** **`8 / 8`** servicios en **`1,676 ms`** (`760 ms`/repo · **`$0` salida** · `$0.0004485`).
+- **Reproducir:** `npm run benchmark:offline` o `SUBQ_API_KEY=... npm run benchmark:subq`.
+
 > Creado para el desafío SubQ Contextmaxxing — [`https://subq.ai/contextmax`](https://subq.ai/contextmax) (`#BuiltWithSavant` `#contest` `@subquadratic`).
 
 ---
