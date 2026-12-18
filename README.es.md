@@ -72,6 +72,11 @@ Evaluado en **16 repositorios (`1,603` archivos, `3,815,597` tokens reales de Sa
 | **Google Gemini 4 Neon** *(OpenRouter)* | `1,048,576` | **Rechazado `HTTP 400`** | `0 / 12` (`0.0%` RAG) | `0 / 4` | `36 / 36` (`100%`) | `$0.6031` (RAG) |
 
 - **Impacto costo-eficiencia (`3.82M` completo frente a RAG frontera):** Los tres modelos combinados (**Claude Sonnet 5.5 + GPT-5.6 Terra + Gemini 4 Neon**) gastaron **`$1.0419`** en pequeños fragmentos RAG (`49K–80K` tokens) detectando **`0 / 12`** fallos — **Gemini 4 Neon** solo costó **`$0.6031`** por `63,818` tokens. **RepoAtlas + SubQ Savant 1.4** procesó **`3,815,597` tokens (~`60×` más contexto)** en 1 pasada, detectó **`11 / 12` (`91.7%`)** con **`52 / 52` (`100%`)** citas verificadas en disco por **`$0.3974`** (**`34.1%` más barato en gasto total que Gemini RAG solo y `90.7×` más económico por 1M de tokens de entrada**).
+- **Equivalente en dólares reales sobre estos mismos tokens** *(tarifas oficiales en OpenRouter ; los 3 rechazaron `3.82M` con `HTTP 400`)*:
+  - **Auditoría 1 pasada (`3.82M` entrada + `31.7K` salida):** RepoAtlas **`$0.40`** vs. Claude Sonnet 5.5 **`$7.95`** (`20.0×`), GPT-5.6 Terra **`$8.01`** (`20.2×`), Gemini 4 Neon **`$11.92`** (`30.0×`).
+  - **1 parche `.patch` en caché (`PATCH-SEC-01`):** RepoAtlas **`$0.0395`** vs. Claude **`$7.67`** (`193.9×`), GPT **`$7.67`** (`194.1×`), Gemini 4 Neon **`$11.50`** (**`290.9×`**).
+  - **Auditoría + 3 parches (`22.93M` entrada + `57.2K` salida):** RepoAtlas **`$0.60`** vs. Claude **`$46.42`** (`77.1×`), GPT **`$46.54`** (`77.3×`), Gemini 4 Neon **`$69.63`** (**`115.7×`**; seguiría costando `~$12–$18` incluso con un `90%` de caché hipotético).
+  - **Volumen del 18 dic (`42.41M` tokens de entrada):** RepoAtlas **`$0.42–$4.24`** vs. Claude/GPT **`$84.83`** vs. Gemini 4 Neon **`$127.24`**.
 - **Parches en caché + `git apply --check`:** **`2 / 3`** parches limpios (`100%` cache hit redondeado, `19,101,184 / 19,109,643` tokens · `$0.0395` / `290.9×` más barato en `PATCH-SEC-01`).
 - **Compuerta paralela SubQ Snap 1.3:** **`8 / 8`** servicios en **`1,676 ms`** (`760 ms`/repo · **`$0` salida** · `$0.0004485`).
 - **Reproducir:** `npm run benchmark:offline` o `SUBQ_API_KEY=... npm run benchmark:subq`.

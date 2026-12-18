@@ -71,6 +71,17 @@ Each defect is verified mechanically by `benchmarks/scorer.mjs`: a finding count
 >
 > **Price-Efficiency Shock:** All three frontier RAG baselines combined (**Claude Sonnet 5.5 + GPT-5.6 Terra + Gemini 4 Neon**) spent **`$1.0419`** on tiny `49K–80K`-token RAG slices and caught **`0 / 12`** defects — **Google Gemini 4 Neon** alone cost **`$0.6031`** on just **`63,818`** tokens (`$9.45/1M` input). **RepoAtlas + SubQ Savant 1.4** ingested **`3,815,597` full-portfolio tokens (`~60×` larger context than Gemini's RAG slice)** in ONE pass, caught **`11 / 12` (`91.7%`)** with **`52 / 52` (`100%`)** disk-verified lines, and cost **`$0.3974`** (**`34.1%` cheaper in total dollars than Gemini RAG alone**, **`90.7×` cheaper per 1M input tokens processed** than Gemini 4 Neon, **`33.6×`** vs. Claude Sonnet 5.5, and **`31.2×`** vs. GPT-5.6 Terra).
 
+#### What Would These Exact Tested Tokens Cost on Frontier Models? *(At Official OpenRouter Published Rates)*
+
+| Exact Tested Workload | `RepoAtlas` (`Savant 1.4`) | `Claude Sonnet 5.5` (`$2/$10`) | `GPT-5.6 Terra` (`$2/$12`) | `Gemini 4 Neon` (`$3/$15`) |
+|---|---:|---:|---:|---:|
+| **1-Pass Full Audit** (`3,815,597` in + `31,705` out) | **`$0.40`** | `$7.95` (`20.0×`) | `$8.01` (`20.2×`) | `$11.92` (`30.0×`) |
+| **1 Warm-Cache `.patch`** (`PATCH-SEC-01`: `3,821,886` in + `2,554` out) | **`$0.0395`** (`4¢`) | `$7.67` (`193.9×`) | `$7.67` (`194.1×`) | **`$11.50`** (**`290.9×`**) |
+| **Full Audit + All 3 Cached Patches** (`22,925,240` in + `57,235` out) | **`$0.60`** | `$46.42` (`77.1×`) | `$46.54` (`77.3×`) | **`$69.63`** (**`115.7×`**) |
+| **Dec 18 Single-Day Savant Volume** (`42,413,633` input tok, lower bound) | **`$0.42–$4.24`** | `$84.83` | `$84.83` | `$127.24` |
+
+*(Transparency note: all three competitor models rejected `3.82M` tokens with HTTP 400; the hypothetical multi-pass totals above reflect published list rates without cache — even assuming a hypothetical 90% cache discount on follow-ups, the `22.9M`-token workflow would still cost `~$12–$18` vs. `$0.60` on RepoAtlas, i.e., `20×–30×` more.)*
+
 ### B. Warm Prompt-Cache `.patch` Generation + Mechanical `git apply --check` (`subq-savant-1.4`)
 
 | Target | Mode | Repo | `git apply --check` | Prompt Cache Hit | Cost |

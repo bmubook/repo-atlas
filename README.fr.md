@@ -72,6 +72,11 @@ Les outils RAG classiques fragmentent le code et manquent la vue d’ensemble : 
 | **Google Gemini 4 Neon** *(OpenRouter)* | `1 048 576` | **Rejeté `HTTP 400`** | `0 / 12` (`0,0%` RAG) | `0 / 4` | `36 / 36` (`100%`) | `$0.6031` (RAG) |
 
 - **Choc coût-efficacité (`3,82 M` complet vs RAG frontière) :** Les trois modèles réunis (**Claude Sonnet 5.5 + GPT-5.6 Terra + Gemini 4 Neon**) ont dépensé **`$1.0419`** sur de petits extraits RAG (`49K–80K` jetons) pour **`0 / 12`** défauts détectés — **Gemini 4 Neon** seul a coûté **`$0.6031`** pour `63 818` jetons. **RepoAtlas + SubQ Savant 1.4** a ingéré **`3 815 597` jetons (~`60×` plus de contexte)** en 1 passe, détecté **`11 / 12` (`91,7%`)** avec **`52 / 52` (`100%`)** citations vérifiées sur disque pour **`$0.3974`** (**`34,1%` moins cher en coût total que Gemini RAG seul et `90,7×` moins cher par 1M de jetons d'entrée**).
+- **Équivalent en dollars réels sur nos jetons exacts** *(tarifs publics OpenRouter ; tous 3 ont rejeté `3,82 M` en `HTTP 400`)* :
+  - **Audit complet 1 passe (`3,82 M` entrée + `31,7K` sortie) :** RepoAtlas **`$0.40`** vs Claude Sonnet 5.5 **`$7.95`** (`20,0×`), GPT-5.6 Terra **`$8.01`** (`20,2×`), Gemini 4 Neon **`$11.92`** (`30,0×`).
+  - **1 patch `.patch` en cache (`PATCH-SEC-01`) :** RepoAtlas **`$0.0395`** vs Claude **`$7.67`** (`193,9×`), GPT **`$7.67`** (`194,1×`), Gemini 4 Neon **`$11.50`** (**`290,9×`**).
+  - **Audit + 3 patchs (`22,93 M` entrée + `57,2K` sortie) :** RepoAtlas **`$0.60`** vs Claude **`$46.42`** (`77,1×`), GPT **`$46.54`** (`77,3×`), Gemini 4 Neon **`$69.63`** (**`115,7×`** ; encore `~$12–$18` même avec `90%` de cache hypothétique).
+  - **Volume du 18 déc. (`42,41 M` jetons d'entrée) :** RepoAtlas **`$0.42–$4.24`** vs Claude/GPT **`$84.83`** vs Gemini 4 Neon **`$127.24`**.
 - **Patchs en cache + `git apply --check` :** **`2 / 3`** patchs propres (`100%` cache hit arrondi, `19 101 184 / 19 109 643` jetons · `$0.0395` / `290,9×` moins cher sur `PATCH-SEC-01`).
 - **Portail parallèle SubQ Snap 1.3 :** **`8 / 8`** dépôts en **`1 676 ms`** (`760 ms`/dépôt · **`$0` sortie** · `$0.0004485`).
 - **Reproduire :** `npm run benchmark:offline` ou `SUBQ_API_KEY=... npm run benchmark:subq`.
