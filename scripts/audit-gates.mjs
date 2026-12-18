@@ -23,6 +23,8 @@ async function runAuditGates() {
     path.join(ROOT_DIR, 'cli.js'),
     path.join(ROOT_DIR, 'public', 'app.js'),
     path.join(ROOT_DIR, 'public', 'i18n', 'index.js'),
+    path.join(ROOT_DIR, 'docs', 'app.js'),
+    path.join(ROOT_DIR, 'docs', 'demo-bundle.js'),
     ...srcFiles,
     ...localeFiles,
     ...benchFiles

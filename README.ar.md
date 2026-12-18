@@ -12,6 +12,9 @@
 [![Node.js >= 20](https://img.shields.io/badge/Node.js-%3E%3D20.0.0-brightgreen.svg)](https://nodejs.org/)
 [![Dependencies: Zero](https://img.shields.io/badge/dependencies-0-success.svg)](#التشغيل-السريع-للمبتدئين-والمطورين)
 [![BuiltWithSavant](https://img.shields.io/badge/%23BuiltWithSavant-SubQ%20Savant%201.4-4f6bff.svg)](https://console.subq.ai/api-keys)
+[![Live Web Demo](https://img.shields.io/badge/Live%20Web%20Demo-GitHub%20Pages-16a34a.svg)](https://bmubook.github.io/repo-atlas/)
+
+> **جرّبه مباشرةً في متصفحك الآن بدون تثبيت:** **[https://bmubook.github.io/repo-atlas/](https://bmubook.github.io/repo-atlas/)** — استعراض فوري بدون مفتاح API (نتائج بنشمارك 3.82M + محفظة الـ 5 مشاريع التجريبية + خريطة SVG + رقع `.patch`) **مع تشغيل حي مباشر (`BYOK` عبر CORS)** لنموذجَي **SubQ Savant 1.4** و**SubQ Snap 1.3** على الديمو أو أي مستودع GitHub عام.
 
 *اكتشف كل مشاريعك المبعثرة على أقراص جهازك وفي حسابك على GitHub، وأدخلها دفعة واحدة في نافذة 4 ملايين توكن بدون تقطيع أو قواعد متجهات، لتحصل على تقييم الجاهزية، كشف التكرارات، الخريطة المعمارية، التدقيق الأمني بالسطر، والقوالب القابلة لإعادة الاستخدام.*
 

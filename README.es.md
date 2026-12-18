@@ -10,6 +10,9 @@
 [![Node.js >= 20](https://img.shields.io/badge/Node.js-%3E%3D20.0.0-brightgreen.svg)](https://nodejs.org/)
 [![Dependencies: Zero](https://img.shields.io/badge/dependencies-0-success.svg)](#inicio-rápido-principiantes-y-desarrolladores)
 [![BuiltWithSavant](https://img.shields.io/badge/%23BuiltWithSavant-SubQ%20Savant%201.4-4f6bff.svg)](https://console.subq.ai/api-keys)
+[![Live Web Demo](https://img.shields.io/badge/Live%20Web%20Demo-GitHub%20Pages-16a34a.svg)](https://bmubook.github.io/repo-atlas/)
+
+> **Pruébalo en tu navegador ahora mismo (sin instalar nada):** **[https://bmubook.github.io/repo-atlas/](https://bmubook.github.io/repo-atlas/)** — Explorador instantáneo sin clave API (benchmark 3.82M + demo de 5 repos + mapa SVG + parches) **y** ejecución BYOK en vivo (CORS directo a `api.subq.ai`) para **SubQ Savant 1.4** y **Snap 1.3**.
 
 *Descubre todos tus proyectos creados con IA en discos locales y GitHub, empaquétalos de una sola vez en una ventana de 4 millones de tokens sin fragmentación RAG ni bases vectoriales, y audita madurez, duplicados, arquitectura, fallos de seguridad y plantillas reutilizables.*
 

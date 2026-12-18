@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en" dir="ltr" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RepoAtlas Live Web — Zero-RAG 4M-Token Multi-Repo Portfolio Brain</title>
+  <meta name="description" content="Explore the 3.82M-token cross-repo benchmark vs Claude Sonnet 5.5, GPT-5.6 Terra & Gemini 4 Neon, or run SubQ Savant 1.4 & Snap 1.3 live directly in your browser (BYOK, zero backend)." />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">RA</div>
+        <div>
+          <h1>RepoAtlas <span class="pill">#BuiltWithSavant</span></h1>
+          <div class="sub" data-i18n="brand.sub">Zero-RAG Multi-Repo Portfolio Brain · SubQ Savant 1.4 (4M) + Snap 1.3</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btnLang" type="button">العربية</button>
+        <button id="btnTheme" type="button">🌙 Dark</button>
+        <a class="btn" href="https://github.com/bmubook/repo-atlas" target="_blank" rel="noopener">GitHub Repo</a>
+        <a class="btn primary" href="https://github.com/bmubook/repo-atlas/releases/latest" target="_blank" rel="noopener" data-i18n="btn.download">Download v1.1.0</a>
+      </div>
+    </header>
+
+    <section class="hero">
+      <div class="hero-copy">
+        <strong data-i18n="hero.title">Instant Judge Preview + Direct Browser BYOK Runner (Zero Backend, 0 npm deps)</strong>
+        <p data-i18n="hero.desc">Explore the live 3.82M-token benchmark and 5-repo demo portfolio with NO API key — or paste your SubQ key (RAM-only, direct HTTPS CORS to api.subq.ai) to run Savant 1.4 &amp; Snap 1.3 live on the demo or any public GitHub repo.</p>
+      </div>
+      <div class="hero-cli">
+        <span id="cliCmd">npx github:bmubook/repo-atlas</span>
+        <button id="btnCopyCli" type="button" style="min-height:30px;padding:0 10px;font-size:12px;">Copy</button>
+      </div>
+    </section>
+
+    <nav class="tabs" role="tablist" aria-label="RepoAtlas Live Views">
+      <button class="tab-btn active" data-tab="bench" type="button" role="tab" data-i18n="tab.bench">📊 3.82M Live Benchmark</button>
+      <button class="tab-btn" data-tab="runner" type="button" role="tab" data-i18n="tab.runner">🚀 Live BYOK Runner</button>
+      <button class="tab-btn" data-tab="portfolio" type="button" role="tab" data-i18n="tab.portfolio">🗂️ Portfolio &amp; Snap 1.3</button>
+      <button class="tab-btn" data-tab="map" type="button" role="tab" data-i18n="tab.map">🕸️ Architecture Map (SVG)</button>
+      <button class="tab-btn" data-tab="xray" type="button" role="tab" data-i18n="tab.xray">🔍 Deep X-Ray &amp; .patch</button>
+    </nav>
+
+    <!-- TAB 1: BENCHMARK -->
+    <section id="panel-bench" class="panel active" role="tabpanel">
+      <div id="benchKpis" class="kpi-grid"></div>
+
+      <div class="card">
+        <h2 data-i18n="bench.chartTitle">Head-to-Head Cross-Repo Accuracy (16 Repos · 1,603 Files · 3,815,597 Real Tokens)</h2>
+        <img class="img-frame" src="./screenshots/benchmark-comparison.svg" alt="RepoAtlas 3.82M Cross-Repo Accuracy Benchmark SVG" />
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="bench.tableTitle">Live Results vs. BM25 RAG, Single-Repo &amp; Frontier Models (via OpenRouter)</h2>
+        <div id="benchTableWrap"></div>
+        <div id="benchShockBox" class="shock-box"></div>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="bench.dollarTitle">Real-Dollar Equivalent Cost on Our Exact Tested Tokens</h2>
+        <div id="dollarTableWrap"></div>
+        <p class="muted" style="margin-top:8px;" data-i18n="bench.dollarNote">Published OpenRouter list rates (all three competitor models rejected 3.82M tokens with HTTP 400). Even assuming a hypothetical 90% cache discount on follow-up passes, the 22.93M-token workflow would still cost ~$12–$18 vs $0.60 on RepoAtlas (20×–30× more).</p>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="bench.usageTitle">Verified SubQ Console Usage (Dec 18, 2026: 42.70M Tokens in One Day · 100M+ Total)</h2>
+        <img class="img-frame" src="./screenshots/subq-usage.jpg" alt="Verified SubQ Console Usage Dec 18 2026" />
+      </div>
+    </section>
+
+    <!-- TAB 2: LIVE BYOK RUNNER -->
+    <section id="panel-runner" class="panel" role="tabpanel">
+      <div class="card">
+        <h2 data-i18n="runner.title">Run SubQ Savant 1.4 &amp; Snap 1.3 Live in Your Browser (BYOK — Direct CORS)</h2>
+        <p class="muted" data-i18n="runner.privacy">Your SubQ API key lives ONLY in browser memory (never persisted, never sent to any proxy or server — direct HTTPS from your browser to https://api.subq.ai). Local multi-drive disk scanning &amp; git apply --check run via the local desktop CLI.</p>
+
+        <div class="runner-grid" style="margin-top:12px;">
+          <div>
+            <label class="field" for="subqKeyInput" data-i18n="runner.keyLabel">SubQ API Key (RAM-only)</label>
+            <input id="subqKeyInput" type="password" placeholder="subq_..." autocomplete="off" />
+            <div class="row">
+              <button id="btnTestKey" type="button" data-i18n="runner.testBtn">Test Connection</button>
+              <a class="btn" href="https://console.subq.ai/api-keys" target="_blank" rel="noopener" data-i18n="runner.getKey">Get SubQ Key</a>
+            </div>
+            <div id="keyStatus" class="status-banner" data-i18n="runner.keyIdle">Not tested yet. Explore other tabs anytime with no key.</div>
+          </div>
+
+          <div>
+            <label class="field" for="ghInput" data-i18n="runner.sourceLabel">Repository Source (Demo or Any Public GitHub Repo)</label>
+            <input id="ghInput" type="text" placeholder="owner/repo or GitHub username (e.g. pallets/flask)" />
+            <div class="row">
+              <button id="btnLoadDemo" type="button" data-i18n="runner.loadDemo">Load 5-Repo Demo</button>
+              <button id="btnFetchGh" type="button" data-i18n="runner.fetchGh">Fetch Public GitHub</button>
+            </div>
+            <div id="packStatus" class="status-banner">Ready: 5 demo repos loaded.</div>
+            <div class="meter"><div id="packMeter"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 data-i18n="runner.actionsTitle">Execute Live SubQ Calls on Loaded Context</h3>
+        <div class="runner-grid">
+          <div>
+            <label class="field" for="lensSelect" data-i18n="runner.lensLabel">Savant 1.4 Analysis Lens</label>
+            <select id="lensSelect">
+              <option value="catalog">Portfolio Intelligence (Catalog)</option>
+              <option value="audit">Deep Security &amp; Bug X-Ray</option>
+              <option value="templates">Reusable Templates &amp; Duplicates</option>
+              <option value="launch">Production &amp; Launch Readiness</option>
+            </select>
+          </div>
+          <div>
+            <label class="field" for="effortSelect" data-i18n="runner.effortLabel">Reasoning Effort</label>
+            <select id="effortSelect">
+              <option value="low">low (fast)</option>
+              <option value="high">high (deep)</option>
+            </select>
+          </div>
+        </div>
+        <div class="row" style="margin-top:14px;">
+          <button id="btnRunSnap" class="primary" type="button" data-i18n="runner.runSnap">⚡ Run SubQ Snap 1.3 Parallel Gate</button>
+          <button id="btnRunSavant" class="primary" type="button" data-i18n="runner.runSavant">🧠 Run SubQ Savant 1.4 Analysis</button>
+          <button id="btnGenPatch" type="button" data-i18n="runner.genPatch">🛠️ Generate Cached .patch</button>
+        </div>
+        <div id="runStatus" class="status-banner" data-i18n="runner.runIdle">Add your SubQ key above to run live API calls. Results immediately populate the Portfolio, Map, and Deep X-Ray tabs.</div>
+      </div>
+
+      <div class="card">
+        <h3 data-i18n="runner.chatTitle">Warm-Cache Follow-Up Chat (Reuses Savant 1.4 prompt_cache_key)</h3>
+        <div class="row">
+          <input id="chatInput" type="text" placeholder="Ask about cross-repo mismatches, security bugs, or salvageable modules..." style="flex:1 1 320px;" />
+          <button id="btnSendChat" class="primary" type="button" data-i18n="runner.sendChat">Send</button>
+        </div>
+        <div id="chatLog" class="chat-log"><div class="muted" data-i18n="runner.chatEmpty">Run Savant 1.4 above first to warm the prompt cache, then ask follow-ups for fractions of a cent.</div></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: PORTFOLIO & SNAP 1.3 -->
+    <section id="panel-portfolio" class="panel" role="tabpanel">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;">
+          <h2 style="margin:0;" data-i18n="port.title">Portfolio Board &amp; SubQ Snap 1.3 Launch Gate</h2>
+          <span id="portBadge" class="pill">Preloaded Demo Workspace</span>
+        </div>
+        <p class="muted" id="portSummary"></p>
+        <div id="portfolioGrid" class="cards-grid"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: SVG ARCHITECTURE MAP -->
+    <section id="panel-map" class="panel" role="tabpanel">
+      <div class="card">
+        <h2 data-i18n="map.title">Interactive Cross-Repo Architecture Map (SVG)</h2>
+        <p class="muted" data-i18n="map.desc">Links repositories, AI coding tools, API contract mismatches (red dashed), and salvageable module rescues (green solid).</p>
+        <div id="svgMapWrap" class="svg-wrap"></div>
+      </div>
+    </section>
+
+    <!-- TAB 5: DEEP X-RAY & PATCHES -->
+    <section id="panel-xray" class="panel" role="tabpanel">
+      <div class="card">
+        <h2 data-i18n="xray.title">Line-Level Deep X-Ray Findings</h2>
+        <div id="findingsWrap"></div>
+      </div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;">
+          <h2 style="margin:0;" data-i18n="xray.patchTitle">Unified Diff Patch Preview (.patch)</h2>
+          <div class="row" style="margin:0;">
+            <button id="btnCopyPatch" type="button" data-i18n="xray.copyPatch">Copy .patch</button>
+            <button id="btnDownloadPatch" class="primary" type="button" data-i18n="xray.dlPatch">Download .patch</button>
+          </div>
+        </div>
+        <pre id="patchView" class="diff"></pre>
+      </div>
+    </section>
+
+    <footer>
+      RepoAtlas v1.1.0 · MIT License · Built for the <a href="https://subq.ai/contextmax" target="_blank" rel="noopener">SubQ Contextmaxxing Challenge</a> · Zero external npm dependencies · <a href="https://github.com/bmubook/repo-atlas" target="_blank" rel="noopener">Source on GitHub</a>
+    </footer>
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
