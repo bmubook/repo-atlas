@@ -341,8 +341,23 @@ export async function packProjects(
     const treeBlock = `<file_tree count="${files.length}">\n${treePaths.join('\n')}\n</file_tree>`;
     const treeTokens = estimateBpeTokens(treeBlock);
 
+    const attrs = [
+      `name="${escapeAttr(proj.name)}"`,
+      `location="${escapeAttr(proj.source === 'github' ? (proj.fullName || proj.githubSlug || proj.name) : (proj.path || ''))}"`,
+      `source="${escapeAttr(proj.source || 'local')}"`,
+      `ai_tools="${escapeAttr((proj.aiTools || []).join(','))}"`,
+      `tech_stack="${escapeAttr((proj.techStack || []).join(','))}"`,
+      `git_branch="${escapeAttr(proj.branch || 'none')}"`,
+      `github_slug="${escapeAttr(proj.githubSlug || '')}"`,
+      `dirty_files="${escapeAttr(proj.dirtyCount ?? 0)}"`,
+      `last_commit="${escapeAttr(proj.lastCommitDate || '')}"`,
+      `has_tests="${escapeAttr(Boolean(proj.hasTests))}"`,
+      `todo_count="${escapeAttr(proj.todoCount ?? 0)}"`
+    ].join(' ');
+    const wrapperTokens = estimateBpeTokens(`<project ${attrs}>\n\n</project>`);
+
     const chunks = [];
-    let totalChunkTokens = treeTokens;
+    let totalChunkTokens = treeTokens + wrapperTokens;
     for (const fileInfo of files) {
       const raw = await fs.readFile(fileInfo.fullPath, 'utf8').catch(() => null);
       if (raw === null || raw.includes('\u0000')) continue;
@@ -359,15 +374,18 @@ export async function packProjects(
     prepared.push({
       proj,
       files,
+      attrs,
       treeBlock,
       treeTokens,
+      wrapperTokens,
       chunks,
       totalChunkTokens
     });
   }
 
   // 2. Fair water-filling token budget per project (unused budget from smaller projects redistributes to larger ones)
-  let remainingBudget = safeMaxTokens;
+  const rootWrapperTokens = estimateBpeTokens(`<${rootTag} project_count="${projects.length}">\n\n</${rootTag}>`);
+  let remainingBudget = Math.max(0, safeMaxTokens - rootWrapperTokens);
   const allocated = new Array(prepared.length).fill(0);
   const remainingIndexes = prepared.map((_, i) => i);
 
@@ -401,9 +419,9 @@ export async function packProjects(
   const projectBlocks = [];
 
   for (let i = 0; i < prepared.length; i += 1) {
-    const { proj, files, treeBlock, treeTokens, chunks } = prepared[i];
+    const { proj, files, attrs, treeBlock, treeTokens, wrapperTokens, chunks } = prepared[i];
     const budget = allocated[i];
-    let usedTokensInProj = treeTokens;
+    let usedTokensInProj = treeTokens + wrapperTokens;
     const packedChunks = [];
 
     for (const chunk of chunks) {
@@ -415,20 +433,6 @@ export async function packProjects(
       packedChunks.push(chunk.text);
       totalFiles += 1;
     }
-
-    const attrs = [
-      `name="${escapeAttr(proj.name)}"`,
-      `location="${escapeAttr(proj.source === 'github' ? (proj.fullName || proj.githubSlug || proj.name) : (proj.path || ''))}"`,
-      `source="${escapeAttr(proj.source || 'local')}"`,
-      `ai_tools="${escapeAttr((proj.aiTools || []).join(','))}"`,
-      `tech_stack="${escapeAttr((proj.techStack || []).join(','))}"`,
-      `git_branch="${escapeAttr(proj.branch || 'none')}"`,
-      `github_slug="${escapeAttr(proj.githubSlug || '')}"`,
-      `dirty_files="${escapeAttr(proj.dirtyCount ?? 0)}"`,
-      `last_commit="${escapeAttr(proj.lastCommitDate || '')}"`,
-      `has_tests="${escapeAttr(Boolean(proj.hasTests))}"`,
-      `todo_count="${escapeAttr(proj.todoCount ?? 0)}"`
-    ].join(' ');
 
     const projectXml = [
       `<project ${attrs}>`,

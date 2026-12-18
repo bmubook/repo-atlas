@@ -1202,7 +1202,7 @@ async function runTests() {
       'resolveExportScope',
       'isValidFinding',
       'sanitizeExportSlug',
-      "createInlineExportActions('xray')",
+      "createInlineExportActions(isSingleXrayScope ? 'xray' : 'portfolio')",
       "createInlineExportActions('portfolio')",
       '() => runAllBatchesSequentially()',
       'preferXray',
@@ -1665,6 +1665,125 @@ async function runTests() {
     }
 
     console.log('✓ Test 15 passed: Re-Audit fixes (generatePatch+repairFeedback, synthesizeBatches schema, spaced dry-run, symlinks & timeout)');
+
+    // 16. Logic & Usability Audit regressions (sanitization, AbortError, fenced repair, wrapper budget, session flags, CLI flags, UI guards)
+    const malformed = sanitizeAnalysisArrays({
+      projects: { invalid: true },
+      findings: 'none',
+      reusableSystems: [
+        { name: 'auth-core', files: 'src/a.js', dependencies: null, envVars: ['AUTH_SECRET', 123, ' '] }
+      ],
+      crossRepoPatterns: [
+        { title: 'Shared flaw', involvedProjects: 'bad-type', projects: ['a', null, 'b'], fileRefs: { x: 1 } }
+      ],
+      duplicateGroups: [
+        {
+          groupTitle: 'Dup',
+          copies: [
+            { name: 'proj-a', path: '/tmp/proj-a', uniqueCodeToRescue: 'not-an-array' },
+            { name: 'proj-b', path: '/tmp/proj-b', uniqueCodeToRescue: ['keep me', null, 42] }
+          ]
+        }
+      ],
+      shipChecklist: 'not-array',
+      graph: { nodes: 'bad', edges: 123 }
+    });
+    assert.deepEqual(malformed.projects, [], 'Non-array truthy projects must coerce to []');
+    assert.deepEqual(malformed.findings, [], 'Non-array truthy findings must coerce to []');
+    assert.deepEqual(malformed.shipChecklist, [], 'Non-array truthy shipChecklist must coerce to []');
+    assert.deepEqual(malformed.reusableSystems[0].files, []);
+    assert.deepEqual(malformed.reusableSystems[0].dependencies, []);
+    assert.deepEqual(malformed.reusableSystems[0].envVars, ['AUTH_SECRET']);
+    assert.deepEqual(malformed.crossRepoPatterns[0].involvedProjects, []);
+    assert.deepEqual(malformed.crossRepoPatterns[0].projects, ['a', 'b']);
+    assert.deepEqual(malformed.duplicateGroups[0].copies[0].uniqueCodeToRescue, []);
+    assert.deepEqual(malformed.duplicateGroups[0].copies[1].uniqueCodeToRescue, ['keep me']);
+    assert.deepEqual(malformed.graph, { nodes: [], edges: [] });
+
+    const projMalformed = sanitizeAnalysisArrays({
+      projects: [
+        {
+          name: 'app-1',
+          blockers: 'stray-string',
+          nextSteps: [' step 1 ', 99, null],
+          realFeatures: {},
+          mockOrMissing: false,
+          salvageableAssets: ['util.js']
+        }
+      ]
+    });
+    assert.deepEqual(projMalformed.projects[0].blockers, []);
+    assert.deepEqual(projMalformed.projects[0].nextSteps, ['step 1']);
+    assert.deepEqual(projMalformed.projects[0].realFeatures, []);
+    assert.deepEqual(projMalformed.projects[0].mockOrMissing, []);
+    assert.deepEqual(projMalformed.projects[0].salvageableAssets, ['util.js']);
+
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await assert.rejects(
+      () =>
+        callSavant({
+          apiKey: 'subq_mock_key_123456',
+          messages: [{ role: 'user', content: 'hi' }],
+          signal: preAborted.signal
+        }),
+      (err) => err?.name === 'AbortError'
+    );
+
+    const fencedRepaired = extractJson('```json\n{"findings":[{"severity":"low"=="info"?"info":"info","title":"t"}]}\n```');
+    assert.equal(fencedRepaired?.findings?.[0]?.severity, 'info', 'extractJson must repair malformed fenced JSON blocks');
+
+    const tightPack = await packProjects([projects[0]], { mode: 'single', maxTokens: 5000 });
+    assert.ok(tightPack.estimatedTokens > 0 && tightPack.estimatedTokens <= 5500, 'Wrapper-aware packProjects budget stays bounded');
+
+    const latestFlagsRes = await fetch(`${baseUrl}/api/reports/latest`);
+    const latestFlags = await latestFlagsRes.json();
+    assert.equal(typeof latestFlags.portfolioSessionActive, 'boolean');
+    assert.equal(typeof latestFlags.xraySessionActive, 'boolean');
+
+    // Settings runtime key preservation when toggling persistToEnv
+    const memKeyRes = await fetch(`${baseUrl}/api/settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ subqApiKey: 'subq_mem_test_123456', persistToEnv: false })
+    });
+    assert.equal((await memKeyRes.json()).hasSubqKey, true);
+    await fetch(`${baseUrl}/api/settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clearSubqKey: true, persistToEnv: false })
+    });
+
+    // CLI flag validation checks
+    const cliVer = execFileSync(process.execPath, [path.join(ROOT_DIR, 'cli.js'), '--version'], { encoding: 'utf8' });
+    assert.match(cliVer.trim(), /^repo-atlas v\d+\.\d+\.\d+/);
+    const cliHelp = execFileSync(process.execPath, [path.join(ROOT_DIR, 'cli.js'), 'discover', '--help'], { encoding: 'utf8' });
+    assert.ok(cliHelp.includes('Usage:'), 'Subcommand --help must print usage cleanly');
+    for (const badArgs of [['--bogus-flag'], ['--port'], ['discover', '--port', 'abc']]) {
+      let exitOk = false;
+      try {
+        execFileSync(process.execPath, [path.join(ROOT_DIR, 'cli.js'), ...badArgs], { stdio: 'pipe' });
+        exitOk = true;
+      } catch {
+        exitOk = false;
+      }
+      assert.equal(exitOk, false, `CLI must reject invalid args: ${badArgs.join(' ')}`);
+    }
+
+    const [finalCssRaw, finalHtmlRaw, finalAppRaw] = await Promise.all([
+      fs.readFile(path.join(ROOT_DIR, 'public', 'styles.css'), 'utf8'),
+      fs.readFile(path.join(ROOT_DIR, 'public', 'index.html'), 'utf8'),
+      fs.readFile(path.join(ROOT_DIR, 'public', 'app.js'), 'utf8')
+    ]);
+    assert.ok(finalAppRaw.includes('setBackgroundInert'), 'app.js must isolate background via inert while modal open');
+    assert.ok(finalAppRaw.includes('xrayScopeKind'), 'app.js must track xrayScopeKind separately from single-repo X-ray');
+    assert.ok(finalAppRaw.includes('portfolioTelemetry'), 'app.js must keep portfolio and xray telemetry separate');
+    assert.ok(/\.main-tabs\s*\{[^}]*flex-wrap:\s*wrap/i.test(finalCssRaw), '.main-tabs must wrap cleanly on desktop');
+    assert.ok(/\.snap-cards-grid\s*\{[^}]*minmax\(min\(100%,\s*270px\)/i.test(finalCssRaw), '.snap-cards-grid must clamp min width');
+    assert.equal((finalCssRaw.match(/\.modal-wide\s*\{/g) || []).length, 1, 'Duplicate .modal-wide rule must be removed');
+    assert.ok(finalHtmlRaw.includes('id="demoModeBanner"'), 'index.html must include demoModeBanner');
+
+    console.log('✓ Test 16 passed: Logic & Usability audit regressions verified');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await fs.rm(srvSandbox, { recursive: true, force: true }).catch(() => {});

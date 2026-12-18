@@ -92,7 +92,10 @@ export default {
   'ghSetup.reopenBtn': 'GitHub options',
 
   'mode.activeLocal': 'Active source: Local PC',
+  'mode.activeDemo': 'Preview mode: Demo workspace',
   'mode.activeGithub': 'Active source: GitHub',
+  'demo.bannerText': 'Preview mode active — discovery, token sizing, secret redaction & local template export work now; add your SubQ API key to run AI analysis.',
+  'demo.addKeyBtn': 'Add SubQ API key',
   'mode.switch': 'Switch source',
 
   'src.controls': 'Project source and analysis controls',
@@ -210,6 +213,7 @@ export default {
   'run.portfolioN': 'Run portfolio brain on {n} selected',
   'run.portfolioBatches': 'Auto-split & analyze {n} selected ({batches} batches)',
   'run.xray': 'Deep X-ray & map of one project',
+  'run.xrayNamed': 'Deep X-ray & map: {name}',
   'run.hint': 'Select at least one project in step 2 to continue.',
 
   'tabs.label': 'Results',
@@ -284,6 +288,7 @@ export default {
   'priority.safe_to_archive': 'Safe to archive',
 
   'tpl.empty': 'Run Portfolio intelligence or Reusable templates to extract ready-to-use modules, or export any selected local project below cleanly for Claude Sonnet.',
+  'tpl.emptyGithub': 'Run Portfolio intelligence or Reusable templates to extract ready-to-use modules from your selected GitHub repositories.',
   'tpl.sectionSystems': 'Extracted reusable systems (from Savant)',
   'tpl.localReadyTitle': 'Quick local export (0 tokens)',
   'tpl.localReadyDesc': 'Package selected projects into clean, secret-redacted template folders with a handoff prompt for Claude Sonnet.',
@@ -355,6 +360,7 @@ export default {
   'chat.q2': 'What production-ready code can we salvage from dead or stale repos?',
   'chat.q3': 'List the most severe security flaws with file and line numbers.',
   'chat.quick': 'Suggested questions',
+  'chat.disabledHint': 'Run Portfolio Brain or Deep X-Ray first to unlock cached chat.',
 
   'settings.title': 'API key settings',
   'settings.close': 'Close settings',
@@ -491,6 +497,11 @@ export default {
   'snap.action.refactor_first': 'Refactor first',
   'disc.searchAria': 'Search local projects',
   'warn.partialBatch': 'Note: some batches failed during split execution; showing partial results from completed batches only.',
+  'warn.batchCancelledPartial': 'Multi-batch run was cancelled — showing partial results from completed batches only.',
+  'err.clipboardFailed': 'Could not copy to clipboard automatically. Check browser permissions and try again.',
+  'err.enterPath': 'Enter a folder path first, or click Browse.',
+  'board.filterEmpty': 'No projects match this status filter.',
+  'board.showAll': 'Show all projects',
   'err.scanIncomplete': 'Full PC scan stream ended before completion.',
   'board.viewToggleAria': 'Board card density'
 };

@@ -32,6 +32,7 @@
     "start": "node server.js",
     "app": "node cli.js start --app",
     "cli": "node cli.js",
+    "audit": "node scripts/audit-gates.mjs",
     "test": "node tests/verify.mjs"
   },
   "keywords": [

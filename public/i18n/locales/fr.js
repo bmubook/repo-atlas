@@ -91,7 +91,10 @@ export default {
   'ghSetup.reopenBtn': 'Options GitHub',
 
   'mode.activeLocal': 'Source active : PC local',
+  'mode.activeDemo': 'Mode aperçu : Espace de démo',
   'mode.activeGithub': 'Source active : GitHub',
+  'demo.bannerText': 'Mode aperçu actif — découverte, calcul de jetons, masquage des secrets et export local prêts ; ajoutez votre clé SubQ API pour lancer l’analyse IA.',
+  'demo.addKeyBtn': 'Ajouter une clé SubQ API',
   'mode.switch': 'Changer de source',
 
   'src.controls': 'Sources de projets et contrôles d’analyse',
@@ -209,6 +212,7 @@ export default {
   'run.portfolioN': 'Lancer le cerveau sur {n} sélectionné(s)',
   'run.portfolioBatches': 'Découper et analyser {n} sélectionnés ({batches} lots)',
   'run.xray': 'Radiographie et carte d’un projet',
+  'run.xrayNamed': 'Radiographie et carte : {name}',
   'run.hint': 'Sélectionnez au moins un projet à l’étape 2 pour continuer.',
 
   'tabs.label': 'Résultats',
@@ -280,6 +284,7 @@ export default {
   'priority.safe_to_archive': 'À archiver',
 
   'tpl.empty': 'Lancez le catalogue ou l’extraction de modèles, ou exportez directement un projet local ci-dessous pour Claude Sonnet.',
+  'tpl.emptyGithub': 'Lancez le catalogue ou l’extraction de modèles pour extraire les systèmes réutilisables de vos dépôts GitHub sélectionnés.',
   'tpl.sectionSystems': 'Systèmes réutilisables extraits (Savant)',
   'tpl.localReadyTitle': 'Export local rapide (0 jeton)',
   'tpl.localReadyDesc': 'Empaquetez vos projets en dossiers propres sans secrets avec un prompt prêt pour Claude Sonnet.',
@@ -350,6 +355,7 @@ export default {
   'chat.q2': 'Quel code réutilisable récupérer depuis les dépôts inactifs ?',
   'chat.q3': 'Listez les failles critiques avec fichier et numéro de ligne.',
   'chat.quick': 'Questions suggérées',
+  'chat.disabledHint': 'Lancez d’abord l’analyse du portefeuille ou une radiographie pour activer le chat en cache.',
 
   'settings.title': 'Paramètres des clés API',
   'settings.close': 'Fermer les paramètres',
@@ -486,6 +492,11 @@ export default {
   'snap.action.refactor_first': 'Refactoriser d’abord',
   'disc.searchAria': 'Rechercher des projets locaux',
   'warn.partialBatch': 'Remarque : certains lots ont échoué ; seuls les lots terminés sont affichés.',
+  'warn.batchCancelledPartial': 'Exécution multi-lots annulée — affichage des résultats partiels des lots terminés uniquement.',
+  'err.clipboardFailed': 'Impossible de copier automatiquement dans le presse-papiers. Vérifiez les permissions du navigateur.',
+  'err.enterPath': 'Saisissez d’abord un chemin de dossier ou cliquez sur Parcourir.',
+  'board.filterEmpty': 'Aucun projet ne correspond à ce filtre de statut.',
+  'board.showAll': 'Tout afficher',
   'err.scanIncomplete': 'Le flux d’analyse complète s’est terminé avant la fin.',
   'board.viewToggleAria': 'Densité d’affichage des cartes'
 };

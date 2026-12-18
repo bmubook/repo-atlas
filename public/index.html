@@ -262,6 +262,11 @@
           </div>
         </div>
 
+        <div class="demo-banner hidden" id="demoModeBanner" role="status">
+          <span id="demoModeBannerText" data-i18n="demo.bannerText"></span>
+          <button class="btn btn-primary btn-sm" id="btnDemoAddKey" type="button" data-i18n="demo.addKeyBtn">Add SubQ API key</button>
+        </div>
+
         <div class="workspace-grid">
           <aside class="sidebar" data-i18n-aria-label="src.controls" aria-label="Project source and analysis controls">
             <!-- Step 1 -->
@@ -362,7 +367,7 @@
               </label>
             </div>
 
-            <div class="triage-banner hidden" id="triageBanner" role="region" aria-live="polite"></div>
+            <div class="triage-banner hidden" id="triageBanner" role="region"></div>
 
             <div class="project-list" id="projectChecklist">
               <div class="empty-mini" data-i18n="disc.none">Choose “Load demo workspace”, “Smart auto-detect”, or “Full PC scan” to begin.</div>
@@ -489,7 +494,7 @@
 
           <!-- Board -->
           <div class="tab-pane" id="tab-board" role="tabpanel" aria-labelledby="tab-btn-board" tabindex="0">
-            <section class="snap-gate-section hidden" id="snapGateSection" aria-live="polite"></section>
+            <section class="snap-gate-section hidden" id="snapGateSection"></section>
             <dl class="kpi-grid" id="kpiGrid">
               <div class="kpi-card"><dt class="kpi-label" data-i18n="kpi.total">Total projects</dt><dd class="kpi-value" id="kpiTotal">—</dd></div>
               <div class="kpi-card kpi-ready"><dt class="kpi-label" data-i18n="kpi.ready">Ready to ship</dt><dd class="kpi-value" id="kpiReady">—</dd></div>

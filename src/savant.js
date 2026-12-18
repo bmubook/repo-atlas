@@ -6,6 +6,12 @@ import { redactSecrets, isSensitiveFilename } from './packer.js';
 export const SUBQ_CHAT_URL = 'https://api.subq.ai/v1/chat/completions';
 export const SAVANT_MODEL = 'subq-savant-1.4';
 
+function createAbortError() {
+  const err = new Error('Request cancelled.');
+  err.name = 'AbortError';
+  return err;
+}
+
 /**
  * Build a SubQ Savant 1.4 request payload.
  * Strictly omits `temperature` (SubQ rejects any non-1 value with 400 unsupported_value).
@@ -141,7 +147,7 @@ export async function callSavant({
     if (signal.aborted) {
       if (timer) clearTimeout(timer);
       if (ceilingTimer) clearTimeout(ceilingTimer);
-      throw new Error('Request cancelled.');
+      throw createAbortError();
     }
     signal.addEventListener('abort', onExternalAbort, { once: true });
   }
@@ -303,7 +309,7 @@ export async function callSavant({
       throw new Error(`SubQ Savant API ${label} after ${secs}s.`);
     }
     if (err?.name === 'AbortError' || err?.code === 'ABORT_ERR' || signal?.aborted) {
-      throw new Error('Request cancelled.');
+      throw createAbortError();
     }
     throw err;
   } finally {
@@ -350,10 +356,12 @@ export function extractJson(text) {
 
   const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fenceMatch) {
+    const fenced = fenceMatch[1].trim();
     try {
-      return JSON.parse(fenceMatch[1].trim());
+      return JSON.parse(fenced);
     } catch {
-      // continue
+      const repairedFence = repairAndParseJson(fenced);
+      if (repairedFence) return repairedFence;
     }
   }
 
@@ -826,21 +834,65 @@ async function callSavantForJson({
 export function sanitizeAnalysisArrays(analysis) {
   if (!analysis || typeof analysis !== 'object') return analysis;
   const isObj = (x) => Boolean(x && typeof x === 'object' && !Array.isArray(x));
+  const cleanStrArr = (v) =>
+    Array.isArray(v)
+      ? v.map((x) => (typeof x === 'string' ? x.trim() : '')).filter(Boolean)
+      : [];
+  const sanitizeStrFields = (obj, keys) => {
+    const copy = { ...obj };
+    for (const k of keys) {
+      if (Object.hasOwn(copy, k) && copy[k] !== undefined) {
+        copy[k] = cleanStrArr(copy[k]);
+      }
+    }
+    return copy;
+  };
+
+  for (const topArrKey of [
+    'findings',
+    'projects',
+    'crossRepoPatterns',
+    'reusableSystems',
+    'duplicateGroups',
+    'shipChecklist'
+  ]) {
+    if (Object.hasOwn(analysis, topArrKey) && analysis[topArrKey] !== undefined && !Array.isArray(analysis[topArrKey])) {
+      analysis[topArrKey] = [];
+    }
+  }
+
   if (Array.isArray(analysis.findings)) {
     analysis.findings = analysis.findings.filter(
       (f) => isObj(f) && (String(f.title || '').trim() || String(f.impact || '').trim())
     );
   }
   if (Array.isArray(analysis.projects)) {
-    analysis.projects = analysis.projects.filter((p) => isObj(p) && String(p.name || '').trim());
+    analysis.projects = analysis.projects
+      .filter((p) => isObj(p) && String(p.name || '').trim())
+      .map((p) =>
+        sanitizeStrFields(p, [
+          'aiTools',
+          'targetPlatforms',
+          'onlineServices',
+          'realFeatures',
+          'mockOrMissing',
+          'blockers',
+          'nextSteps',
+          'salvageableAssets'
+        ])
+      );
   }
   if (Array.isArray(analysis.crossRepoPatterns)) {
-    analysis.crossRepoPatterns = analysis.crossRepoPatterns.filter(
-      (c) => isObj(c) && (String(c.title || '').trim() || String(c.recommendation || '').trim() || String(c.detail || '').trim())
-    );
+    analysis.crossRepoPatterns = analysis.crossRepoPatterns
+      .filter(
+        (c) => isObj(c) && (String(c.title || '').trim() || String(c.recommendation || '').trim() || String(c.detail || '').trim())
+      )
+      .map((c) => sanitizeStrFields(c, ['involvedProjects', 'projects', 'fileRefs']));
   }
   if (Array.isArray(analysis.reusableSystems)) {
-    analysis.reusableSystems = analysis.reusableSystems.filter((r) => isObj(r) && String(r.name || '').trim());
+    analysis.reusableSystems = analysis.reusableSystems
+      .filter((r) => isObj(r) && String(r.name || '').trim())
+      .map((r) => sanitizeStrFields(r, ['files', 'dependencies', 'envVars', 'onlineServices']));
   }
   if (Array.isArray(analysis.duplicateGroups)) {
     const isRealDuplicateCopyPath = (rawPath) => {
@@ -860,9 +912,9 @@ export function sanitizeAnalysisArrays(analysis) {
     analysis.duplicateGroups = analysis.duplicateGroups
       .filter((g) => isObj(g) && Array.isArray(g.copies))
       .map((g) => {
-        const cleanCopies = g.copies.filter(
-          (c) => isObj(c) && String(c.name || '').trim() && isRealDuplicateCopyPath(c.path)
-        );
+        const cleanCopies = g.copies
+          .filter((c) => isObj(c) && String(c.name || '').trim() && isRealDuplicateCopyPath(c.path))
+          .map((c) => sanitizeStrFields(c, ['uniqueCodeToRescue']));
         const absRoots = cleanCopies.map((c) => normCopyPath(c.path)).filter(Boolean);
         const seenKeys = new Set();
         const deduped = [];
@@ -881,10 +933,16 @@ export function sanitizeAnalysisArrays(analysis) {
       .filter((g) => g.copies.length >= 2);
   }
   if (Array.isArray(analysis.shipChecklist)) {
-    analysis.shipChecklist = analysis.shipChecklist.filter((s) => typeof s === 'string' && s.trim().length > 0);
+    analysis.shipChecklist = cleanStrArr(analysis.shipChecklist);
   }
   for (const key of ['graph', 'architecture']) {
     if (isObj(analysis[key])) {
+      if (Object.hasOwn(analysis[key], 'nodes') && analysis[key].nodes !== undefined && !Array.isArray(analysis[key].nodes)) {
+        analysis[key].nodes = [];
+      }
+      if (Object.hasOwn(analysis[key], 'edges') && analysis[key].edges !== undefined && !Array.isArray(analysis[key].edges)) {
+        analysis[key].edges = [];
+      }
       if (Array.isArray(analysis[key].nodes)) {
         analysis[key].nodes = analysis[key].nodes.filter(
           (n) => isObj(n) && (String(n.id || '').trim() || String(n.label || '').trim())
@@ -1880,14 +1938,16 @@ export async function triageLocalPortfolio({
 
   const worker = async () => {
     while (true) {
-      if (signal?.aborted) throw new Error('Request cancelled.');
+      if (signal?.aborted) throw createAbortError();
       const myIdx = nextIdx++;
       if (myIdx >= chunks.length) break;
       try {
         chunkResults[myIdx] = await runChunk(chunks[myIdx]);
         validChunks += 1;
       } catch (err) {
-        if (signal?.aborted || err?.message === 'Request cancelled.') throw err;
+        if (signal?.aborted || err?.name === 'AbortError' || err?.message === 'Request cancelled.') {
+          throw createAbortError();
+        }
         lastChunkErr = err;
         chunkResults[myIdx] = null;
       }
@@ -1923,7 +1983,8 @@ export async function triageLocalPortfolio({
     );
 
     for (const item of res.excludedItems) {
-      const idx = Number.parseInt(String(item?.idx), 10);
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const idx = Number.parseInt(String(item.idx), 10);
       if (!Number.isInteger(idx) || idx < 0 || idx >= capped.length || seenEx.has(idx)) continue;
       seenEx.add(idx);
       const rawReason = String(item?.reason || 'noise').trim();
@@ -2016,6 +2077,7 @@ export async function triageLocalPortfolio({
       budgetTokens: safeBudget,
       fitsSingle4mWindow: recommendedTokens > 0 && recommendedTokens <= safeBudget,
       truncatedProjectsCount: Math.max(0, projects.length - capped.length),
+      failedChunks: chunks.length - validChunks,
       excludedItems,
       productGroups
     },

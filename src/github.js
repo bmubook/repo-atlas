@@ -10,6 +10,33 @@ const execFileAsync = promisify(execFile);
 export const CLONE_CACHE_DIR = path.join(ROOT_DIR, '.repoatlas-cache', 'clones');
 const inFlightClones = new Map();
 
+function awaitWithAbort(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    const err = new Error('Request cancelled.');
+    err.name = 'AbortError';
+    return Promise.reject(err);
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      const err = new Error('Request cancelled.');
+      err.name = 'AbortError';
+      reject(err);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (val) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(val);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
+}
+
 /**
  * Safely check if GitHub CLI (gh) is authenticated and return an in-memory token.
  */
@@ -381,11 +408,9 @@ export async function cloneGithubRepos(
             await execFileAsync('git', cloneArgs, {
               timeout: 180_000,
               env: gitEnv,
-              windowsHide: true,
-              signal: signal || undefined
+              windowsHide: true
             });
           } catch (err) {
-            if (signal?.aborted || err?.name === 'AbortError') throw err;
             if (err?.code === 'ENOENT') {
               throw new Error('Git CLI is not installed or not in PATH.');
             }
@@ -409,8 +434,7 @@ export async function cloneGithubRepos(
                   cwd: targetDir,
                   timeout: 30_000,
                   env: gitEnv,
-                  windowsHide: true,
-                  signal: signal || undefined
+                  windowsHide: true
                 }
               );
               await execFileAsync(
@@ -420,12 +444,10 @@ export async function cloneGithubRepos(
                   cwd: targetDir,
                   timeout: 5_000,
                   env: gitEnv,
-                  windowsHide: true,
-                  signal: signal || undefined
+                  windowsHide: true
                 }
               );
-            } catch (err) {
-              if (signal?.aborted || err?.name === 'AbortError') throw err;
+            } catch {
               // offline fallback to cached copy
             }
           }
@@ -441,7 +463,7 @@ export async function cloneGithubRepos(
         });
         inFlightClones.set(lockKey, p);
       }
-      const exists = await p;
+      const exists = await awaitWithAbort(p, signal);
 
       if (signal?.aborted) {
         const err = new Error('Request cancelled.');

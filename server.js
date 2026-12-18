@@ -82,6 +82,28 @@ async function persistLatestReport(reportsDir, filename, payload) {
   return next;
 }
 
+async function updateJsonReportQueued(reportsDir, filename, mutator) {
+  const fullPath = path.join(reportsDir, filename);
+  const run = async () => {
+    let current = null;
+    try {
+      current = JSON.parse(await fs.readFile(fullPath, 'utf8'));
+    } catch {
+      current = null;
+    }
+    const nextVal = await mutator(current);
+    if (nextVal !== undefined) {
+      await atomicWriteFile(fullPath, JSON.stringify(nextVal, null, 2));
+    }
+  };
+  const prev = reportWriteQueues.get(fullPath) || Promise.resolve();
+  const next = prev.then(run, run).catch(() => {
+    /* non-blocking */
+  });
+  reportWriteQueues.set(fullPath, next);
+  return next;
+}
+
 function xrayHistoryKey(project) {
   if (!project || typeof project !== 'object') return '';
   if (project.path) return localPathKey(String(project.path));
@@ -91,25 +113,16 @@ function xrayHistoryKey(project) {
 async function upsertXrayHistory(reportsDir, payload) {
   const key = xrayHistoryKey(payload?.project);
   if (!key) return;
-  try {
-    const fp = path.join(reportsDir, 'latest-xray-history.json');
-    let history = {};
-    try {
-      const parsed = JSON.parse(await fs.readFile(fp, 'utf8'));
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) history = parsed;
-    } catch {
-      /* first history entry */
-    }
+  await updateJsonReportQueued(reportsDir, 'latest-xray-history.json', (parsed) => {
+    let history = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? { ...parsed } : {};
     history[key] = payload;
     const entries = Object.entries(history);
     if (entries.length > 25) {
       entries.sort((a, b) => Date.parse(b[1]?.savedAt || 0) - Date.parse(a[1]?.savedAt || 0));
       history = Object.fromEntries(entries.slice(0, 25));
     }
-    await persistLatestReport(reportsDir, 'latest-xray-history.json', history);
-  } catch {
-    /* non-blocking */
-  }
+    return history;
+  });
 }
 
 function isInsideDir(baseDir, targetPath) {
@@ -552,6 +565,10 @@ export function createServer({
             updates.SUBQ_API_KEY = body.subqApiKey;
             runtimeKeys.subqApiKey = '';
             runtimeKeys.clearedSubq = String(body.subqApiKey || '').trim() === '';
+          } else if (runtimeKeys.subqApiKey) {
+            updates.SUBQ_API_KEY = runtimeKeys.subqApiKey;
+            runtimeKeys.subqApiKey = '';
+            runtimeKeys.clearedSubq = false;
           }
 
           if (body.clearGithubToken) {
@@ -562,9 +579,15 @@ export function createServer({
             updates.GITHUB_TOKEN = body.githubToken;
             runtimeKeys.githubToken = '';
             runtimeKeys.clearedGithub = String(body.githubToken || '').trim() === '';
+          } else if (runtimeKeys.githubToken) {
+            updates.GITHUB_TOKEN = runtimeKeys.githubToken;
+            runtimeKeys.githubToken = '';
+            runtimeKeys.clearedGithub = false;
           }
 
-          await saveEnvValues(updates);
+          if (Object.keys(updates).length > 0) {
+            await saveEnvValues(updates);
+          }
         } else {
           if (body.clearSubqKey) {
             runtimeKeys.subqApiKey = '';
@@ -1096,37 +1119,38 @@ export function createServer({
           telemetry: result.telemetry,
           savedAt: nowIso
         };
-        try {
-          const existing = JSON.parse(await fs.readFile(path.join(reportsDir, 'latest-portfolio.json'), 'utf8'));
-          const merged = {
-            ...existing,
-            sessionId: session.sessionId,
-            lens: result.lens,
-            telemetry: result.telemetry,
-            packStats: session.packStats || existing?.packStats || null,
-            savedAt: nowIso
-          };
-          if (result.lens === 'catalog' && result.analysis) {
-            merged.analysis = result.analysis;
-          } else if (result.lens === 'templates' && result.analysis) {
-            merged.analysis = {
-              ...(existing?.analysis || {}),
-              ...result.analysis,
-              projects: existing?.analysis?.projects || [],
-              portfolioScore: existing?.analysis?.portfolioScore ?? result.analysis.portfolioScore
+        await updateJsonReportQueued(reportsDir, 'latest-portfolio.json', (existing) => {
+          if (existing && typeof existing === 'object' && !Array.isArray(existing)) {
+            const merged = {
+              ...existing,
+              sessionId: session.sessionId,
+              lens: result.lens,
+              telemetry: result.telemetry,
+              packStats: session.packStats || existing?.packStats || null,
+              savedAt: nowIso
             };
-          } else if (result.analysis) {
-            merged.analysis = {
-              ...(existing?.analysis || {}),
-              [result.lens]: result.analysis
-            };
+            if (result.lens === 'catalog' && result.analysis) {
+              merged.analysis = result.analysis;
+            } else if (result.lens === 'templates' && result.analysis) {
+              merged.analysis = {
+                ...(existing?.analysis || {}),
+                ...result.analysis,
+                projects: existing?.analysis?.projects || [],
+                portfolioScore: existing?.analysis?.portfolioScore ?? result.analysis.portfolioScore
+              };
+            } else if (result.analysis) {
+              merged.analysis = {
+                ...(existing?.analysis || {}),
+                [result.lens]: result.analysis
+              };
+            }
+            return merged;
           }
-          await persistLatestReport(reportsDir, 'latest-portfolio.json', merged);
-        } catch {
           if (result.lens === 'catalog') {
-            await persistLatestReport(reportsDir, 'latest-portfolio.json', lensPayload);
+            return lensPayload;
           }
-        }
+          return undefined;
+        });
 
         return sendJson(res, 200, lensPayload);
       }
@@ -1259,10 +1283,9 @@ export function createServer({
             if (!mergedXrayHistory[k] || latestMs >= curMs) mergedXrayHistory[k] = xray;
           }
         }
-        const sessionActive = Boolean(
-          (portfolio?.sessionId && sessions.has(portfolio.sessionId)) ||
-          (xray?.sessionId && sessions.has(xray.sessionId))
-        );
+        const portfolioSessionActive = Boolean(portfolio?.sessionId && sessions.has(portfolio.sessionId));
+        const xraySessionActive = Boolean(xray?.sessionId && sessions.has(xray.sessionId));
+        const sessionActive = portfolioSessionActive || xraySessionActive;
         return sendJson(res, 200, {
           ok: true,
           hasPortfolio: Boolean(portfolio),
@@ -1271,6 +1294,8 @@ export function createServer({
           hasChat: Boolean(chat?.messages?.length),
           hasDiscovery: Boolean(discovery),
           sessionActive,
+          portfolioSessionActive,
+          xraySessionActive,
           portfolio,
           xray,
           xrayHistory: mergedXrayHistory,
@@ -1588,8 +1613,15 @@ export function createServer({
                 patchResult = { ...patchResult, telemetry: mergedTelemetry };
               }
             }
-          } catch {
-            // Never fail patch generation if local git dry-run precheck hits an environment error
+          } catch (precheckErr) {
+            if (precheckErr?.name === 'AbortError' || reqAbort.signal.aborted) {
+              throw precheckErr;
+            }
+            patchResult = {
+              ...patchResult,
+              precheckClean: false,
+              precheckWarning: precheckErr?.message || 'Local dry-run precheck skipped.'
+            };
           }
         }
 

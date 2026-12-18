@@ -44,9 +44,12 @@ const state = {
   snapGateCollapsed: false,
   boardViewMode: 'compact',
   xrayAnalysis: null,
+  xrayScopeKind: null, // null | 'single' | 'portfolio_lens'
   xrayProjectName: '',
   xrayProjectPath: '',
   xrayHistory: {},
+  portfolioSessionId: null,
+  xraySessionId: null,
   triageResult: null,
   triageTelemetry: null,
   multiBatchCount: 0,
@@ -55,6 +58,14 @@ const state = {
   lastTelemetry: null,
   lastTimings: null,
   lastPackStats: null,
+  portfolioTelemetry: null,
+  portfolioTimings: null,
+  portfolioPackStats: null,
+  xrayTelemetry: null,
+  xrayTimings: null,
+  xrayPackStats: null,
+  previewPackStats: null,
+  activeBanner: null,
   lastWarningAnalysis: null,
   chatHistory: [],
   mapZoom: 1,
@@ -120,13 +131,25 @@ function clearActiveAnalysisView() {
   state.portfolioAnalysis = null;
   state.snapGate = null;
   state.xrayAnalysis = null;
+  state.xrayScopeKind = null;
   state.xrayProjectName = '';
   state.xrayProjectPath = '';
   state.xrayHistory = {};
   state.sessionId = null;
+  state.portfolioSessionId = null;
+  state.xraySessionId = null;
   state.multiBatchCount = 0;
+  state.batchSessionIds = [];
+  state.chatHistory = [];
   state.lastTelemetry = null;
   state.lastTimings = null;
+  state.portfolioTelemetry = null;
+  state.portfolioTimings = null;
+  state.portfolioPackStats = null;
+  state.xrayTelemetry = null;
+  state.xrayTimings = null;
+  state.xrayPackStats = null;
+  state.lastWarningAnalysis = null;
   state.mapGraph = null;
   state.mapLabel = { key: 'map.portfolio', vars: {} };
   state.selectedNodeId = null;
@@ -134,8 +157,11 @@ function clearActiveAnalysisView() {
   renderSnapGate();
   renderPortfolioBoard();
   renderCrossRepo();
+  renderArchitectureMap();
   renderFindings();
   renderTemplatesTab();
+  renderChatMessages();
+  renderWarnings();
   renderExportBar();
   renderTelemetry();
 }
@@ -297,9 +323,12 @@ function persistTabResults() {
         sourceMode: state.sourceMode,
         activeLens: state.activeLens,
         sessionId: state.sessionId,
+        portfolioSessionId: state.portfolioSessionId,
+        xraySessionId: state.xraySessionId,
         portfolioAnalysis: state.portfolioAnalysis,
         snapGate: state.snapGate,
         xrayAnalysis: state.xrayAnalysis,
+        xrayScopeKind: state.xrayScopeKind,
         xrayProjectName: state.xrayProjectName,
         xrayProjectPath: state.xrayProjectPath,
         xrayHistory: state.xrayHistory,
@@ -307,6 +336,12 @@ function persistTabResults() {
         lastTelemetry: state.lastTelemetry,
         lastTimings: state.lastTimings,
         lastPackStats: state.lastPackStats,
+        portfolioTelemetry: state.portfolioTelemetry,
+        portfolioTimings: state.portfolioTimings,
+        portfolioPackStats: state.portfolioPackStats,
+        xrayTelemetry: state.xrayTelemetry,
+        xrayTimings: state.xrayTimings,
+        xrayPackStats: state.xrayPackStats,
         mapGraph: state.mapGraph,
         mapLabel: state.mapLabel,
         chatHistory: state.chatHistory,
@@ -431,11 +466,50 @@ function localizeErrorMessage(message) {
   return raw;
 }
 
-function showError(message) {
+function renderBanner() {
   const el = $('errorBar');
-  const localized = localizeErrorMessage(message);
-  el.textContent = localized;
-  el.classList.toggle('hidden', !localized);
+  if (!el) return;
+  const b = state.activeBanner;
+  if (!b) {
+    el.textContent = '';
+    el.className = 'error-bar hidden';
+    el.setAttribute('role', 'alert');
+    return '';
+  }
+  const text = b.key ? t(b.key, b.vars || {}) : localizeErrorMessage(b.raw || '');
+  if (!text) {
+    el.textContent = '';
+    el.className = 'error-bar hidden';
+    return '';
+  }
+  const isInfo = b.tone === 'info';
+  el.className = isInfo ? 'error-bar is-info' : 'error-bar';
+  el.setAttribute('role', isInfo ? 'status' : 'alert');
+  el.textContent = text;
+  return text;
+}
+
+function showError(message, { tone = 'error', key = null, vars = null } = {}) {
+  const cleanKey = key ? String(key) : null;
+  const cleanRaw = message ? String(message).trim() : '';
+  if (!cleanKey && !cleanRaw) {
+    state.activeBanner = null;
+    renderBanner();
+    return;
+  }
+  state.activeBanner = { tone, key: cleanKey, vars, raw: cleanRaw };
+  const shown = renderBanner();
+  const el = $('errorBar');
+  if (shown && el) {
+    const r = el.getBoundingClientRect();
+    if (r.top < 0 || r.top > window.innerHeight - 40) {
+      el.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'nearest' });
+    }
+  }
+}
+
+function showErrorKey(key, vars = {}, { tone = 'error' } = {}) {
+  showError('', { tone, key, vars });
 }
 
 function renderWarnings() {
@@ -447,6 +521,9 @@ function renderWarnings() {
   }
   if (state.lastWarningAnalysis?.partialBatchWarning || state.portfolioAnalysis?.partialBatchWarning) {
     msgs.push(`<p>${esc(t('warn.partialBatch'))}</p>`);
+  }
+  if (state.lastWarningAnalysis?.cancelledPartialWarning || state.portfolioAnalysis?.cancelledPartialWarning) {
+    msgs.push(`<p>${esc(t('warn.batchCancelledPartial'))}</p>`);
   }
   if (state.lastWarningAnalysis?.parseWarning) {
     const raw = state.lastWarningAnalysis.rawFallback || '';
@@ -602,9 +679,12 @@ function applyStreamStageToUi(evt, ac, batchPrefix = '') {
 }
 
 function focusResults() {
+  const el = $('results');
+  if (!el) return;
   if (window.matchMedia('(max-width: 1080px)').matches) {
-    $('results').scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
+    el.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
   }
+  el.focus({ preventScroll: true });
 }
 
 /** WAI-ARIA tabs: roving tabindex, arrows (direction aware), Home/End. */
@@ -648,7 +728,10 @@ function setupTablist(list, onSelect) {
   return {
     select,
     tabs,
-    selectByPane: (paneId) => select(tabs().find((x) => x.dataset.pane === paneId)),
+    selectByPane: (paneId) => {
+      const tab = tabs().find((x) => x.dataset.pane === paneId);
+      if (tab) select(tab);
+    },
     activePane: () => tabs().find((x) => x.getAttribute('aria-selected') === 'true')?.dataset.pane
   };
 }
@@ -746,7 +829,11 @@ function renderStage() {
   ws.hidden = false;
 
   const isLocal = state.sourceMode === 'local';
-  $('activeSourceBadge').textContent = t(isLocal ? 'mode.activeLocal' : 'mode.activeGithub');
+  const isDemoPreview = isLocal && state.exploreDemoMode && !hasKey;
+  $('activeSourceBadge').textContent = t(
+    isDemoPreview ? 'mode.activeDemo' : isLocal ? 'mode.activeLocal' : 'mode.activeGithub'
+  );
+  $('demoModeBanner')?.classList.toggle('hidden', !isDemoPreview);
   $('h-src').textContent = t(isLocal ? 'src.localTitle' : 'src.githubTitle');
   $('btnReopenGhSetup').classList.toggle('hidden', isLocal);
 
@@ -772,6 +859,7 @@ function sameLocalPath(a, b) {
 }
 
 function selectSourceMode(mode) {
+  const prevMode = state.sourceMode;
   const autoEnterGithub = mode === 'github' && Boolean(state.health?.hasGithubToken);
   state.sourceMode = mode;
   state.githubSetupDone = autoEnterGithub;
@@ -784,6 +872,10 @@ function selectSourceMode(mode) {
   state.selectedNodeId = null;
   $('ghSetupFeedback')?.classList.add('hidden');
   renderScanProgress(null);
+
+  if (prevMode && mode && prevMode !== mode) {
+    clearActiveAnalysisView();
+  }
 
   if (mode === 'local' || mode === 'github') {
     const cached = readJsonStorage(localStorage, DISCOVERY_CACHE_KEY);
@@ -798,7 +890,8 @@ function selectSourceMode(mode) {
   }
 
   if (state.selectedLocalPaths.size > 0 || state.selectedGithubRepos.size > 0) {
-    state.lastPackStats = computeInstantPackStats();
+    state.previewPackStats = computeInstantPackStats();
+    state.lastPackStats = state.previewPackStats;
   }
 
   renderAll();
@@ -961,7 +1054,7 @@ function getRunPortfolioLabelText() {
   if (n === 0) return t('run.portfolio');
   const { selectedLocal, selectedGh } = getSelectedProjectObjects();
   const activeItems = state.sourceMode === 'github' ? selectedGh : selectedLocal;
-  const estTokens = state.lastPackStats?.estimatedTokens || 0;
+  const estTokens = state.previewPackStats?.estimatedTokens ?? state.lastPackStats?.estimatedTokens ?? 0;
   const batchCount =
     estTokens > BATCH_BUDGET_TOKENS && activeItems.length > 1
       ? buildSmartBatchesClient(activeItems, BATCH_BUDGET_TOKENS).batchCount
@@ -971,21 +1064,84 @@ function getRunPortfolioLabelText() {
     : t('run.portfolioN', { n: fmt(n) });
 }
 
+function getFirstXrayTargetName() {
+  if (state.sourceMode === 'github') {
+    const first = Array.from(state.selectedGithubRepos)[0] || '';
+    return first ? first.split('/').pop() || first : '';
+  }
+  const firstPath = Array.from(state.selectedLocalPaths)[0] || '';
+  if (!firstPath) return '';
+  const matched = [...state.localProjects, ...state.possibleProjects].find((p) => p.path === firstPath);
+  return matched?.name || firstPath.split(/[\\/]/).filter(Boolean).pop() || '';
+}
+
+function createEmptyStateCta() {
+  const hasProjs = state.sourceMode === 'github'
+    ? state.githubRepos.length > 0
+    : state.localProjects.length + state.possibleProjects.length > 0;
+  const cta = document.createElement('button');
+  cta.type = 'button';
+  cta.className = hasProjs ? 'btn btn-primary btn-sm welcome-run-cta' : 'btn btn-primary btn-sm';
+  cta.textContent = hasProjs
+    ? getRunPortfolioLabelText()
+    : t(state.sourceMode === 'github' ? 'src.fetch' : 'src.loadDemo');
+  cta.disabled = Boolean(state.loading) || (hasProjs && selectedTotal() === 0);
+  cta.addEventListener('click', () => {
+    if (hasProjs) runPortfolioBrain();
+    else if (state.sourceMode === 'github') fetchGithubInventory();
+    else $('btnLoadDemo')?.click();
+  });
+  return cta;
+}
+
 function renderRunState() {
   const n = selectedTotal();
-  const blocked = state.loading || n === 0;
+  const busy = Boolean(state.loading);
+  const blocked = busy || n === 0;
   $('btnRunPortfolio').disabled = blocked;
   const snapBtn = $('btnRunSnapGate');
   if (snapBtn) snapBtn.disabled = blocked;
-  $('btnRunSingleXray').disabled = blocked;
+  const xrayBtn = $('btnRunSingleXray');
+  xrayBtn.disabled = blocked;
+  const xrayLabelEl = xrayBtn.querySelector('span[data-i18n="run.xray"]');
+  if (xrayLabelEl) {
+    const targetName = getFirstXrayTargetName();
+    xrayLabelEl.textContent = n > 0 && targetName ? t('run.xrayNamed', { name: targetName }) : t('run.xray');
+  }
   $('runHint').hidden = n > 0;
   const label = getRunPortfolioLabelText();
   $('runPortfolioLabel').textContent = label;
-  const welcomeCta = $('portfolioCards')?.querySelector('.welcome-run-cta');
-  if (welcomeCta) {
-    welcomeCta.textContent = label;
-    welcomeCta.disabled = blocked;
+  document.querySelectorAll('.welcome-run-cta').forEach((cta) => {
+    cta.textContent = label;
+    cta.disabled = blocked;
+  });
+  for (const id of [
+    'btnAutoDetect',
+    'btnFullPcScan',
+    'btnScanCustom',
+    'btnLoadDemo',
+    'btnFetchGithub',
+    'btnAddSingleRepo',
+    'btnRunAllBatches',
+    'btnAiTriage',
+    'btnAuditDuplicates',
+    'btnClearRescan'
+  ]) {
+    const el = $(id);
+    if (el) el.disabled = busy;
   }
+  document
+    .querySelectorAll('#cachedLensBar button, .btn-run-batch, .btn-card-xray, .btn-snap-xray, .btn-gen-fix-patch, .btn-gen-transplant-patch')
+    .forEach((b) => {
+      b.disabled = busy;
+    });
+  const chatDisabled = busy || !state.sessionId;
+  if ($('chatInput')) $('chatInput').disabled = chatDisabled;
+  const chatSend = $('chatForm')?.querySelector('button[type="submit"]');
+  if (chatSend) chatSend.disabled = chatDisabled;
+  document.querySelectorAll('#quickPrompts button').forEach((b) => {
+    b.disabled = chatDisabled;
+  });
   renderXrayPicker();
 }
 
@@ -1221,15 +1377,15 @@ function buildProjectCheckboxItem(p, { excludedInfo = null } = {}) {
     <input id="${cbId}" type="checkbox" ${state.selectedLocalPaths.has(p.path) ? 'checked' : ''} />
     <div class="project-item-body">
       <label for="${cbId}" class="project-item-title" style="cursor:pointer"><span>${esc(p.name)}</span><span class="badge badge-mono">${esc(t('gauge.tokens', { n: fmt(p.estimatedTokens || 0) }))}</span></label>
-      ${p.localDescription ? `<span class="local-desc">${esc(p.localDescription)}</span>` : ''}
+      ${p.localDescription ? `<span class="local-desc" dir="auto">${esc(p.localDescription)}</span>` : ''}
       <div class="project-path-row">
-        <span style="display:inline-flex;align-items:center;gap:6px;flex:1;min-width:0;flex-wrap:wrap">
-          <span class="project-path-text" title="${esc(p.path)}">${esc(shortenPath(p.path))}</span>
-          ${dateStr ? `<span>· ${esc(t('disc.updatedAt', { date: dateStr }))}</span>` : ''}
-        </span>
-        <span style="display:inline-flex;gap:5px;flex-shrink:0">
-          ${showSplitBtn ? `<button type="button" class="btn-split-folders">${esc(t('split.btn'))}</button>` : ''}
-          <button type="button" class="btn-open-folder" aria-label="${esc(t('disc.openFolderAria', { name: p.name }))}"><span aria-hidden="true">📁</span> ${esc(t('disc.openFolder'))}</button>
+        <span class="project-path-text" title="${esc(p.path)}">${esc(shortenPath(p.path))}</span>
+        <span style="display:inline-flex;align-items:center;justify-content:space-between;gap:8px;flex:1 1 100%;min-width:0;flex-wrap:wrap">
+          ${dateStr ? `<span>${esc(t('disc.updatedAt', { date: dateStr }))}</span>` : '<span></span>'}
+          <span style="display:inline-flex;gap:5px;flex-shrink:0">
+            ${showSplitBtn ? `<button type="button" class="btn-split-folders">${esc(t('split.btn'))}</button>` : ''}
+            <button type="button" class="btn-open-folder" aria-label="${esc(t('disc.openFolderAria', { name: p.name }))}"><span aria-hidden="true">📁</span> ${esc(t('disc.openFolder'))}</button>
+          </span>
         </span>
       </div>
       <div class="project-item-meta">
@@ -1263,6 +1419,11 @@ function buildProjectCheckboxItem(p, { excludedInfo = null } = {}) {
     e.preventDefault();
     e.stopPropagation();
     openProjectFolder(p.path);
+  });
+  row.addEventListener('click', (e) => {
+    if (e.target.closest('button, input, label, a')) return;
+    cb.checked = !cb.checked;
+    cb.dispatchEvent(new Event('change'));
   });
   return row;
 }
@@ -1523,7 +1684,15 @@ function buildSmartBatchesClient(projects = [], budgetTokens = BATCH_BUDGET_TOKE
   };
 }
 
+function getSelectionKey() {
+  if (state.sourceMode === 'github') {
+    return `github|${Array.from(state.selectedGithubRepos).sort().join('\n')}`;
+  }
+  return `${state.sourceMode || 'local'}|${Array.from(state.selectedLocalPaths).sort().join('\n')}`;
+}
+
 function computeInstantPackStats() {
+  const selectionKey = getSelectionKey();
   if (state.sourceMode === 'github') {
     const { selectedGh } = getSelectedProjectObjects();
     let estimatedTokens = 0;
@@ -1542,7 +1711,9 @@ function computeInstantPackStats() {
       redactedPatternsCount: 0,
       truncatedFilesCount: 0,
       skippedLargeFilesCount: 0,
-      unclonedGithubCount: selectedGh.length
+      unclonedGithubCount: selectedGh.length,
+      _instant: true,
+      _selectionKey: selectionKey
     };
   }
   const { selectedLocal } = getSelectedProjectObjects();
@@ -1564,7 +1735,9 @@ function computeInstantPackStats() {
     redactedPatternsCount: 0,
     truncatedFilesCount: 0,
     skippedLargeFilesCount: 0,
-    unclonedGithubCount: 0
+    unclonedGithubCount: 0,
+    _instant: true,
+    _selectionKey: selectionKey
   };
 }
 
@@ -1572,7 +1745,7 @@ function renderBatchBannerAndPlan() {
   const { selectedLocal, selectedGh } = getSelectedProjectObjects();
   const isGithub = state.sourceMode === 'github';
   const activeItems = isGithub ? selectedGh : selectedLocal;
-  const tokens = state.lastPackStats?.estimatedTokens || 0;
+  const tokens = state.previewPackStats?.estimatedTokens ?? state.lastPackStats?.estimatedTokens ?? 0;
   const planPreview = buildSmartBatchesClient(activeItems, BATCH_BUDGET_TOKENS);
 
   const banner = $('batchBanner');
@@ -1665,7 +1838,7 @@ function selectNewestCopiesOnly() {
 }
 
 function renderGauge() {
-  const s = state.lastPackStats;
+  const s = state.previewPackStats || state.lastPackStats;
   const tokens = s?.estimatedTokens || 0;
   const pct = s?.pctOfWindow || 0;
   const uncloned = s?.unclonedGithubCount || 0;
@@ -1674,7 +1847,7 @@ function renderGauge() {
     n: (isGhEstimate && tokens > 0 ? '~' : '') + fmt(tokens)
   });
   $('gaugeFill').style.width = `${Math.min(100, Math.max(tokens > 0 ? 2 : 0, pct))}%`;
-  $('gaugeTrack').setAttribute('aria-valuenow', String(Math.round(pct)));
+  $('gaugeTrack').setAttribute('aria-valuenow', String(Math.min(100, Math.max(0, Math.round(pct)))));
   $('gaugeTrack').setAttribute('aria-valuetext', `${pct}%`);
   $('gaugePctText').textContent = isGhEstimate
     ? t('gauge.pctGh', {
@@ -1697,7 +1870,9 @@ function renderGauge() {
 
 async function updatePackPreview() {
   // Instant 0ms local update from discovered project stats in memory
-  state.lastPackStats = computeInstantPackStats();
+  const instant = computeInstantPackStats();
+  state.previewPackStats = instant;
+  state.lastPackStats = instant;
   renderGauge();
 
   if (state.previewTimer) clearTimeout(state.previewTimer);
@@ -1709,6 +1884,7 @@ async function updatePackPreview() {
   // Only fetch exact secret-redaction count in background when <= 10 local projects selected
   if (state.sourceMode === 'github' || state.selectedLocalPaths.size === 0 || state.selectedLocalPaths.size > 10) return;
 
+  const expectedKey = instant._selectionKey;
   state.previewTimer = setTimeout(async () => {
     const ac = new AbortController();
     state.previewAbort = ac;
@@ -1721,8 +1897,10 @@ async function updatePackPreview() {
         },
         { signal: ac.signal }
       );
-      if (state.previewAbort === ac) {
-        state.lastPackStats = stats;
+      if (state.previewAbort === ac && getSelectionKey() === expectedKey) {
+        const exact = { ...stats, _instant: false, _selectionKey: expectedKey };
+        state.previewPackStats = exact;
+        state.lastPackStats = exact;
         renderGauge();
       }
     } catch {
@@ -1768,7 +1946,7 @@ function renderGithubList() {
           <span class="badge">${esc(t('gauge.tokens', { n: '~' + fmt(estTokens) }))}</span>
           <span class="badge">${esc(t(r.visibility === 'private' ? 'gh.private' : 'gh.public'))}</span>
         </span>
-        ${shortDesc ? `<span class="local-desc">${esc(shortDesc)}</span>` : ''}
+        ${shortDesc ? `<span class="local-desc" dir="auto">${esc(shortDesc)}</span>` : ''}
         <span class="project-item-meta"><span class="tool-tag">${esc(t('gh.sync.' + r.syncState))}</span><span>${esc(r.language)}${esc(sizeText)}</span></span>
       </span>`;
     const cb = item.querySelector('input');
@@ -1788,6 +1966,14 @@ function isValidObj(x) {
   return Boolean(x && typeof x === 'object' && !Array.isArray(x));
 }
 
+function safeArr(v) {
+  return Array.isArray(v) ? v : [];
+}
+
+function safeStrList(v) {
+  return Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? x.trim() : '')).filter(Boolean) : [];
+}
+
 function isValidFinding(f) {
   return Boolean(
     isValidObj(f) && (String(f.title || '').trim() || String(f.impact || '').trim())
@@ -1798,7 +1984,7 @@ function sanitizeExportSlug(name) {
   return (
     String(name || 'project')
       .toLowerCase()
-      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/[^\p{L}\p{N}_-]+/gu, '-')
       .replace(/^-+|-+$/g, '') || 'project'
   );
 }
@@ -1816,13 +2002,50 @@ function findMatchingSnapResult(projectName, projectPath) {
 }
 
 function resolveExportScope(requestedScope = 'auto') {
-  if (requestedScope === 'xray' && state.xrayAnalysis) return 'xray';
-  if (requestedScope === 'portfolio' && (state.portfolioAnalysis || state.snapGate)) return 'portfolio';
+  if (requestedScope === 'xray' && state.xrayAnalysis) {
+    return state.xrayScopeKind === 'portfolio_lens' ? 'portfolio' : 'xray';
+  }
+  if (
+    requestedScope === 'portfolio' &&
+    (state.portfolioAnalysis || state.snapGate || (state.xrayAnalysis && state.xrayScopeKind === 'portfolio_lens'))
+  ) {
+    return 'portfolio';
+  }
   const activePane = mainTabs?.activePane?.() || '';
-  if (activePane === 'tab-findings' && state.xrayAnalysis) return 'xray';
-  if (state.portfolioAnalysis || state.snapGate) return 'portfolio';
+  if (activePane === 'tab-findings' && state.xrayAnalysis) {
+    return state.xrayScopeKind === 'portfolio_lens' ? 'portfolio' : 'xray';
+  }
+  if (activePane === 'tab-map' && state.mapLabel?.key === 'map.repo' && state.xrayAnalysis && state.xrayScopeKind !== 'portfolio_lens') {
+    return 'xray';
+  }
+  if (state.portfolioAnalysis || state.snapGate || (state.xrayAnalysis && state.xrayScopeKind === 'portfolio_lens')) {
+    return 'portfolio';
+  }
   if (state.xrayAnalysis) return 'xray';
   return 'all';
+}
+
+function getScopedMetrics(scope = 'auto') {
+  const eff = resolveExportScope(scope);
+  if (eff === 'xray') {
+    return {
+      telemetry: state.xrayTelemetry || state.lastTelemetry,
+      timings: state.xrayTimings || state.lastTimings,
+      packStats: state.xrayPackStats || state.lastPackStats
+    };
+  }
+  if (eff === 'portfolio') {
+    return {
+      telemetry: state.portfolioTelemetry || state.lastTelemetry,
+      timings: state.portfolioTimings || state.lastTimings,
+      packStats: state.portfolioPackStats || state.lastPackStats
+    };
+  }
+  return {
+    telemetry: state.portfolioTelemetry || state.xrayTelemetry || state.lastTelemetry,
+    timings: state.portfolioTimings || state.xrayTimings || state.lastTimings,
+    packStats: state.portfolioPackStats || state.xrayPackStats || state.lastPackStats
+  };
 }
 
 function getExportLabelForScope(scope) {
@@ -1992,7 +2215,7 @@ async function copySonnetHandoffPrompt(spec, btnEl = null) {
     state.templateToast = t('tpl.copied');
     renderTemplatesTab();
   } catch {
-    showError(promptLines);
+    showErrorKey('err.clipboardFailed');
   }
 }
 
@@ -2024,7 +2247,7 @@ function renderTemplatesTab() {
     container.appendChild(toast);
   }
 
-  const systems = (state.portfolioAnalysis?.reusableSystems || []).filter(
+  const systems = safeArr(state.portfolioAnalysis?.reusableSystems).filter(
     (s) => isValidObj(s) && String(s.name || '').trim()
   );
   if (systems.length > 0) {
@@ -2041,6 +2264,9 @@ function renderTemplatesTab() {
       );
       // Only allow exporting from verified local paths discovered in this session (prevents indirect prompt injection)
       const exportPath = matchedLocal?.path || '';
+      const sysFiles = safeStrList(sys.files);
+      const sysDeps = safeStrList(sys.dependencies);
+      const sysEnv = safeStrList(sys.envVars);
       const card = document.createElement('article');
       card.className = 'result-card';
       card.innerHTML = `
@@ -2050,12 +2276,12 @@ function renderTemplatesTab() {
         </div>
         <div class="project-item-meta">
           <span class="tool-tag">${esc(sys.sourceProject || '')}</span>
-          ${sys.files?.length ? `<span class="badge">${esc(t('tpl.filesCount', { n: fmt(sys.files.length) }))}</span>` : ''}
+          ${sysFiles.length ? `<span class="badge">${esc(t('tpl.filesCount', { n: fmt(sysFiles.length) }))}</span>` : ''}
         </div>
-        <p class="card-text">${esc(sys.summary || '')}</p>
-        ${sys.dependencies?.length ? `<div><div class="card-sub">${esc(t('tpl.deps'))}</div><div class="project-item-meta">${sys.dependencies.map((d) => `<span class="badge badge-mono">${esc(d)}</span>`).join('')}</div></div>` : ''}
-        ${sys.envVars?.length ? `<div><div class="card-sub">${esc(t('tpl.envVars'))}</div><div class="project-item-meta">${sys.envVars.map((v) => `<span class="service-pill" dir="ltr">${esc(v)}</span>`).join('')}</div></div>` : ''}
-        ${sys.files?.length ? `<ul class="mini-list">${sys.files.slice(0, 8).map((f) => `<li dir="ltr"><code>${esc(f)}</code></li>`).join('')}</ul>` : ''}
+        <p class="card-text" dir="auto">${esc(sys.summary || '')}</p>
+        ${sysDeps.length ? `<div><div class="card-sub">${esc(t('tpl.deps'))}</div><div class="project-item-meta">${sysDeps.map((d) => `<span class="badge badge-mono">${esc(d)}</span>`).join('')}</div></div>` : ''}
+        ${sysEnv.length ? `<div><div class="card-sub">${esc(t('tpl.envVars'))}</div><div class="project-item-meta">${sysEnv.map((v) => `<span class="service-pill" dir="ltr">${esc(v)}</span>`).join('')}</div></div>` : ''}
+        ${sysFiles.length ? `<ul class="mini-list">${sysFiles.slice(0, 8).map((f) => `<li dir="ltr"><code>${esc(f)}</code></li>`).join('')}</ul>` : ''}
         ${sys.integrationNotes ? `<div class="hint" style="margin:0">${esc(sys.integrationNotes)}</div>` : ''}
         <div class="template-actions">
           ${exportPath ? `<button type="button" class="btn btn-primary btn-sm btn-export-sys">${esc(t('tpl.exportBtn'))}</button>` : ''}
@@ -2071,7 +2297,7 @@ function renderTemplatesTab() {
         return { name: p.name, label: parent ? `${p.name} (${parent})` : p.name, path: p.path };
       });
       const ghCands = state.githubRepos.map((r) => ({ name: r.fullName || r.name, label: r.fullName || r.name, path: '' }));
-      const portfolioCands = (state.portfolioAnalysis?.projects || []).map((p) => ({
+      const portfolioCands = safeArr(state.portfolioAnalysis?.projects).filter((p) => isValidObj(p) && String(p.name || '').trim()).map((p) => ({
         name: p.name,
         label: p.name,
         path: localCands.find((l) => l.name === p.name)?.path || ''
@@ -2136,7 +2362,9 @@ function renderTemplatesTab() {
     container.appendChild(grid);
   } else {
     const emptyWrap = document.createElement('div');
-    emptyWrap.innerHTML = emptyState({ text: t('tpl.empty') });
+    emptyWrap.innerHTML = emptyState({
+      text: t(state.sourceMode === 'github' ? 'tpl.emptyGithub' : 'tpl.empty')
+    });
     container.appendChild(emptyWrap);
   }
 
@@ -2185,15 +2413,26 @@ function renderTemplatesTab() {
 }
 
 function renderTelemetry() {
-  const tm = state.lastTelemetry;
+  const activePane = mainTabs?.activePane?.() || '';
+  const inXrayView =
+    activePane === 'tab-findings' ||
+    (activePane === 'tab-map' && state.mapLabel?.key === 'map.repo');
+  const tm = inXrayView
+    ? state.xrayTelemetry || state.portfolioTelemetry || state.lastTelemetry
+    : state.portfolioTelemetry || state.lastTelemetry;
+  const tim = inXrayView
+    ? state.xrayTimings ?? state.portfolioTimings ?? state.lastTimings
+    : state.portfolioTimings ?? state.lastTimings;
+  const ps = inXrayView
+    ? state.xrayPackStats || state.portfolioPackStats || state.lastPackStats
+    : state.portfolioPackStats || state.lastPackStats;
   const strip = $('telemetryStrip');
   if (!tm) {
     strip.classList.add('hidden');
     renderCachedLensBar();
     return;
   }
-  const redacted = (state.lastPackStats?.redactedFilesCount || 0) + (state.lastPackStats?.redactedPatternsCount || 0);
-  const tim = state.lastTimings;
+  const redacted = (ps?.redactedFilesCount || 0) + (ps?.redactedPatternsCount || 0);
   const timingHtml = tim
     ? tim.cloneMs > 0
       ? esc(
@@ -2285,15 +2524,27 @@ function findXrayForProject(name, projPath) {
 
 function openSavedXrayRecord(record) {
   if (!record || !record.analysis) return;
-  if (record.sessionId) state.sessionId = record.sessionId;
+  if (record.sessionId) {
+    state.sessionId = record.sessionId;
+    state.xraySessionId = record.sessionId;
+  }
+  state.xrayScopeKind = 'single';
   state.xrayAnalysis = record.analysis;
   state.lastWarningAnalysis = record.analysis;
-  state.xrayProjectName = record.project?.name || state.xrayProjectName || 'Repository';
-  state.xrayProjectPath = record.project?.path || state.xrayProjectPath || '';
-  if (record.telemetry) state.lastTelemetry = record.telemetry;
-  if (record.timings) state.lastTimings = record.timings;
-  if (record.packStats) state.lastPackStats = record.packStats;
-  state.mapGraph = record.analysis.architecture || state.mapGraph;
+  state.xrayProjectName = record.project?.name || 'Repository';
+  state.xrayProjectPath = record.project?.path || '';
+  if (record.telemetry) {
+    state.xrayTelemetry = record.telemetry;
+    state.lastTelemetry = record.telemetry;
+  }
+  if (record.timings) {
+    state.xrayTimings = record.timings;
+    state.lastTimings = record.timings;
+  }
+  if (record.packStats) {
+    state.xrayPackStats = record.packStats;
+  }
+  state.mapGraph = record.analysis.architecture || null;
   state.mapLabel = { key: 'map.repo', vars: { name: state.xrayProjectName } };
   state.selectedNodeId = null;
   state.severityFilter = 'all';
@@ -2582,7 +2833,7 @@ function renderSnapGate() {
       </div>
       <button type="button" class="btn btn-outline btn-sm" id="btnToggleSnapGate" aria-expanded="${String(!state.snapGateCollapsed)}">${esc(toggleText)}</button>
     </div>
-    <div class="snap-gate-stats">${esc(statsText)}</div>
+    <div class="snap-gate-stats" role="status" aria-live="polite">${esc(statsText)}</div>
     <div class="snap-cards-grid" id="snapCardsGrid"></div>
   `;
 
@@ -2761,6 +3012,21 @@ function renderPortfolioBoard() {
   renderTelemetry();
 
   const filtered = state.statusFilter === 'all' ? projects : projects.filter((p) => normalizeProjectStatus(p) === state.statusFilter);
+  if (filtered.length === 0) {
+    grid.classList.remove('compact-view');
+    grid.innerHTML = emptyState({ text: t('board.filterEmpty') });
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'btn btn-secondary btn-sm';
+    resetBtn.textContent = t('board.showAll');
+    resetBtn.addEventListener('click', () => {
+      state.statusFilter = 'all';
+      renderPortfolioBoard();
+      persistDiscoveryState();
+    });
+    grid.querySelector('.empty-state')?.appendChild(resetBtn);
+    return;
+  }
   const allLocal = [...state.localProjects, ...state.possibleProjects];
   const claimedLocal = new Set();
   const claimedGh = new Set();
@@ -2801,8 +3067,14 @@ function renderPortfolioBoard() {
     const pTypeVal = p.projectType || local?.projectType || 'library';
     const pTypeKey = `projType.${pTypeVal}`;
     const pTypeLabel = t(pTypeKey) !== pTypeKey ? t(pTypeKey) : pTypeVal;
-    const platforms = p.targetPlatforms?.length ? p.targetPlatforms : (local?.targetPlatforms || []);
-    const services = p.onlineServices?.length ? p.onlineServices : (local?.onlineServices || []);
+    const platforms = safeStrList(p.targetPlatforms).length ? safeStrList(p.targetPlatforms) : safeStrList(local?.targetPlatforms);
+    const services = safeStrList(p.onlineServices).length ? safeStrList(p.onlineServices) : safeStrList(local?.onlineServices);
+    const aiTools = safeStrList(p.aiTools);
+    const realFeatures = safeStrList(p.realFeatures);
+    const mockOrMissing = safeStrList(p.mockOrMissing);
+    const blockers = safeStrList(p.blockers);
+    const nextSteps = safeStrList(p.nextSteps);
+    const salvageableAssets = safeStrList(p.salvageableAssets);
     const prioKey = `priority.${p.priorityBucket || ''}`;
     const prioBadge = p.priorityBucket && t(prioKey) !== prioKey
       ? `<span class="priority-pill priority-${esc(p.priorityBucket)}">${esc(t(prioKey))}</span>`
@@ -2824,19 +3096,19 @@ function renderPortfolioBoard() {
         <span class="type-pill">${esc(pTypeLabel)}</span>
         ${prioBadge}
         ${services.map((s) => `<span class="service-pill" dir="ltr">${esc(s)}</span>`).join('')}
-        ${(p.aiTools || []).map((x) => `<span class="tool-tag">${esc(x)}</span>`).join('')}
+        ${aiTools.map((x) => `<span class="tool-tag">${esc(x)}</span>`).join('')}
       </div>
       <div class="progress-track" role="img" aria-label="${esc(t('card.readiness'))} ${pct}%"><div class="progress-fill tone-${tone}" style="width:${pct}%"></div></div>
       ${local?.path ? `<div class="project-path-row"><span class="project-path-text" title="${esc(local.path)}">${esc(shortenPath(local.path))}</span></div>` : ''}
       ${dupInfo?.noteText ? `<div class="dup-inline-note">${esc(dupInfo.noteText)}</div>` : ''}
       ${platforms.length ? `<div class="hint" style="margin:0"><strong>${esc(t('card.platforms'))}:</strong> <span dir="ltr">${esc(platforms.join(', '))}</span></div>` : ''}
-      ${conceptText ? `<p class="card-text">${esc(conceptText)}</p>` : ''}
+      ${conceptText ? `<p class="card-text" dir="auto">${esc(conceptText)}</p>` : ''}
       <div class="card-extra-details">
-        ${p.realFeatures?.length ? `<div><div class="card-sub">${esc(t('card.realFeatures'))}</div><ul class="mini-list">${p.realFeatures.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
-        ${p.mockOrMissing?.length ? `<div><div class="card-sub">${esc(t('card.mockMissing'))}</div><ul class="mini-list">${p.mockOrMissing.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
-        ${p.blockers?.length ? `<div><div class="card-sub">${esc(t('card.blockers'))}</div><ul class="mini-list">${p.blockers.map((b) => `<li>${esc(b)}</li>`).join('')}</ul></div>` : ''}
-        ${p.nextSteps?.length ? `<div><div class="card-sub">${esc(t('card.next'))}</div><ul class="mini-list">${p.nextSteps.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
-        ${p.salvageableAssets?.length ? `<div><div class="card-sub">${esc(t('card.salvage'))}</div><div class="project-item-meta">${p.salvageableAssets.map((x) => `<span class="badge">${esc(x)}</span>`).join('')}</div></div>` : ''}
+        ${realFeatures.length ? `<div><div class="card-sub">${esc(t('card.realFeatures'))}</div><ul class="mini-list">${realFeatures.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+        ${mockOrMissing.length ? `<div><div class="card-sub">${esc(t('card.mockMissing'))}</div><ul class="mini-list">${mockOrMissing.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+        ${blockers.length ? `<div><div class="card-sub">${esc(t('card.blockers'))}</div><ul class="mini-list">${blockers.map((b) => `<li>${esc(b)}</li>`).join('')}</ul></div>` : ''}
+        ${nextSteps.length ? `<div><div class="card-sub">${esc(t('card.next'))}</div><ul class="mini-list">${nextSteps.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
+        ${salvageableAssets.length ? `<div><div class="card-sub">${esc(t('card.salvage'))}</div><div class="project-item-meta">${salvageableAssets.map((x) => `<span class="badge">${esc(x)}</span>`).join('')}</div></div>` : ''}
       </div>
       <div class="template-actions">
         ${savedXray ? `<button class="btn btn-sm btn-xray-result btn-card-xray-view" type="button">${esc(formatViewXrayLabel(savedXray))}</button>` : ''}
@@ -2908,7 +3180,7 @@ function renderCrossRepo() {
           </div>
           ${safeCopyPath ? `<div class="project-path-row"><span class="project-path-text" title="${esc(safeCopyPath)}">${esc(shortenPath(safeCopyPath))}</span><button type="button" class="btn-open-folder" aria-label="${esc(t('disc.openFolderAria', { name: copy.name }))}"><span aria-hidden="true">📁</span> ${esc(t('disc.openFolder'))}</button></div>` : ''}
           <div class="hint" style="margin:0">${esc(copy.comparisonNote || '')}</div>
-          ${copy.uniqueCodeToRescue?.length ? `<div class="card-sub" style="font-size:0.8rem">${esc(t('dup.rescue'))}</div><ul class="mini-list">${copy.uniqueCodeToRescue.map((u) => `<li>${esc(u)}</li>`).join('')}</ul>` : ''}`;
+          ${safeStrList(copy.uniqueCodeToRescue).length ? `<div class="card-sub" style="font-size:0.8rem">${esc(t('dup.rescue'))}</div><ul class="mini-list">${safeStrList(copy.uniqueCodeToRescue).map((u) => `<li>${esc(u)}</li>`).join('')}</ul>` : ''}`;
         if (safeCopyPath) {
           row.querySelector('.btn-open-folder')?.addEventListener('click', () => openProjectFolder(safeCopyPath));
         }
@@ -2922,16 +3194,19 @@ function renderCrossRepo() {
   }
 
   const box = $('crossRepoContainer');
-  const patterns = (state.portfolioAnalysis?.crossRepoPatterns || []).filter(
+  const patterns = safeArr(state.portfolioAnalysis?.crossRepoPatterns).filter(
     (item) => isValidObj(item) && (String(item.title || '').trim() || String(item.recommendation || '').trim())
   );
   if (patterns.length === 0 && dupGroups.length === 0) {
     box.innerHTML = emptyState({ text: t('empty.cross') });
+    box.querySelector('.empty-state')?.appendChild(createEmptyStateCta());
     return;
   }
   box.innerHTML = '';
   for (const item of patterns) {
     const sev = ['critical', 'high', 'medium', 'info'].includes(item.severity) ? item.severity : 'medium';
+    const invProjs = safeStrList(item.involvedProjects).length ? safeStrList(item.involvedProjects) : safeStrList(item.projects);
+    const refs = safeStrList(item.fileRefs);
     const card = document.createElement('article');
     card.className = 'result-card';
     card.innerHTML = `
@@ -2939,9 +3214,9 @@ function renderCrossRepo() {
         <h3>${esc(item.title)}</h3>
         <span class="status-badge sev-${sev}">${esc(t('ptype.' + item.type) === 'ptype.' + item.type ? item.type : t('ptype.' + item.type))} · ${esc(t('sev.' + sev))}</span>
       </div>
-      <div class="project-item-meta">${(item.involvedProjects || []).map((n) => `<span class="tool-tag">${esc(n)}</span>`).join('')}</div>
-      <p class="card-text">${esc(item.recommendation)}</p>
-      ${item.fileRefs?.length ? `<div class="project-item-meta">${item.fileRefs.map((f) => `<span class="badge badge-mono">${esc(f)}</span>`).join('')}</div>` : ''}`;
+      <div class="project-item-meta">${invProjs.map((n) => `<span class="tool-tag">${esc(n)}</span>`).join('')}</div>
+      <p class="card-text" dir="auto">${esc(item.recommendation || item.detail || '')}</p>
+      ${refs.length ? `<div class="project-item-meta">${refs.map((f) => `<span class="badge badge-mono">${esc(f)}</span>`).join('')}</div>` : ''}`;
     box.appendChild(card);
   }
 }
@@ -2959,12 +3234,17 @@ function renderArchitectureMap() {
   renderMapLabel();
   const graph = state.mapGraph;
   const stage = $('svgStage');
-  const nodes = (graph?.nodes || []).filter((n) => isValidObj(n) && (String(n.id || '').trim() || String(n.label || '').trim()));
-  const edges = (graph?.edges || []).filter((e) => isValidObj(e) && String(e.from || '').trim() && String(e.to || '').trim());
+  const nodes = safeArr(graph?.nodes).filter((n) => isValidObj(n) && (String(n.id || '').trim() || String(n.label || '').trim()));
+  const edges = safeArr(graph?.edges).filter((e) => isValidObj(e) && String(e.from || '').trim() && String(e.to || '').trim());
   $('mapTextAlt').hidden = nodes.length === 0;
+  for (const zId of ['btnZoomIn', 'btnZoomOut', 'btnZoomReset']) {
+    const zb = $(zId);
+    if (zb) zb.disabled = nodes.length === 0;
+  }
 
   if (nodes.length === 0) {
     stage.innerHTML = emptyState({ text: t('empty.map') });
+    stage.querySelector('.empty-state')?.appendChild(createEmptyStateCta());
     renderInspectorHint();
     return;
   }
@@ -3092,10 +3372,13 @@ function renderArchitectureMap() {
     if (!p) continue;
     const w = nodeWidths.get(n.id) || 176;
     const lblText = String(n.label || n.id);
+    const isSel = state.selectedNodeId === n.id;
     const g = el('g', {
-      class: `node-g ${statusClass(n)}`,
+      class: `node-g ${statusClass(n)}${isSel ? ' is-selected' : ''}`,
       tabindex: 0,
       role: 'button',
+      'data-node-id': n.id,
+      'aria-pressed': String(isSel),
       'aria-label': t('map.nodeAria', { label: lblText, kind: n.kind || n.layer || '' })
     });
     const title = el('title');
@@ -3128,8 +3411,13 @@ function renderArchitectureMap() {
 
 function inspectNode(node) {
   state.selectedNodeId = node.id;
-  const edges = state.mapGraph?.edges || [];
-  const connected = edges.filter((e) => e.from === node.id || e.to === node.id);
+  document.querySelectorAll('#svgStage .node-g').forEach((g) => {
+    const active = g.getAttribute('data-node-id') === String(node.id);
+    g.classList.toggle('is-selected', active);
+    g.setAttribute('aria-pressed', String(active));
+  });
+  const edges = safeArr(state.mapGraph?.edges);
+  const connected = edges.filter((e) => isValidObj(e) && (e.from === node.id || e.to === node.id));
   $('nodeInspector').innerHTML = `
     <h3>${esc(node.label || node.id)}</h3>
     <div class="project-item-meta">
@@ -3138,7 +3426,7 @@ function inspectNode(node) {
       ${node.status ? `<span class="badge">${esc(node.status)}</span>` : ''}
       ${node.file ? `<span class="badge badge-mono">${esc(node.file)}</span>` : ''}
     </div>
-    <p class="card-text" style="margin-block:10px">${esc(node.detail || node.role || '')}</p>
+    <p class="card-text" dir="auto" style="margin-block:10px">${esc(node.detail || node.role || '')}</p>
     <div class="card-sub">${esc(t('map.connections', { n: fmt(connected.length) }))}</div>
     <ul class="mini-list">${connected.map((c) => `<li><span dir="ltr">${esc(c.from)} → ${esc(c.to)}</span>${c.label || c.kind ? ` (${esc(c.label || c.kind)})` : ''}</li>`).join('')}</ul>`;
 }
@@ -3165,7 +3453,8 @@ function renderFindings() {
   renderExportBar();
   hdr.classList.remove('hidden');
   const healthBadgeText = a.healthScore == null ? '—' : t('xray.health', { n: fmt(a.healthScore) });
-  const verifiedXrayLocal = state.xrayProjectPath
+  const isSingleXrayScope = state.xrayScopeKind !== 'portfolio_lens';
+  const verifiedXrayLocal = isSingleXrayScope && state.xrayProjectPath
     ? [...state.localProjects, ...state.possibleProjects].find((lp) => sameLocalPath(lp.path, state.xrayProjectPath))
     : null;
   hdr.innerHTML = `<div class="summary-box">
@@ -3179,7 +3468,7 @@ function renderFindings() {
   hdr.querySelector('.btn-xray-open-folder')?.addEventListener('click', () => {
     if (verifiedXrayLocal?.path) openProjectFolder(verifiedXrayLocal.path);
   });
-  hdr.querySelector('.summary-box')?.appendChild(createInlineExportActions('xray'));
+  hdr.querySelector('.summary-box')?.appendChild(createInlineExportActions(isSingleXrayScope ? 'xray' : 'portfolio'));
 
   bar.classList.remove('hidden');
   bar.innerHTML = '';
@@ -3197,7 +3486,7 @@ function renderFindings() {
     bar.appendChild(b);
   }
 
-  const findings = (a.findings || [])
+  const findings = safeArr(a.findings)
     .filter(isValidFinding)
     .filter((f) => state.severityFilter === 'all' || f.severity === state.severityFilter);
   list.innerHTML = '';
@@ -3218,30 +3507,31 @@ function renderFindings() {
           <span class="badge badge-mono">${esc(f.file)}:${esc(f.line ?? 1)}</span>
         </div>
       </div>
-      <p class="card-text" style="margin-block:8px">${esc(f.impact || '')}</p>
+      <p class="card-text" dir="auto" style="margin-block:8px">${esc(f.impact || '')}</p>
       ${f.evidence ? `<div class="code-snippet">${esc(f.evidence)}</div>` : ''}
       ${f.fix ? `<div class="card-sub" style="margin-block-start:10px">${esc(t('xray.fix'))}</div><div class="code-snippet">${esc(f.fix)}</div>` : ''}
       <div class="finding-actions">
         <button type="button" class="btn btn-secondary btn-sm btn-gen-fix-patch">${esc(t('patch.genFixBtn'))}</button>
       </div>`;
     card.querySelector('.btn-gen-fix-patch')?.addEventListener('click', () => {
-      const targetName = f.project || state.xrayProjectName || '';
+      const targetName = f.project || (isSingleXrayScope ? state.xrayProjectName : '') || '';
+      const fallbackPath = isSingleXrayScope ? state.xrayProjectPath : '';
       const matchedLocal =
-        (!f.project && state.xrayProjectPath
-          ? [...state.localProjects, ...state.possibleProjects].find((lp) => sameLocalPath(lp.path, state.xrayProjectPath))
+        (!f.project && fallbackPath
+          ? [...state.localProjects, ...state.possibleProjects].find((lp) => sameLocalPath(lp.path, fallbackPath))
           : null) ||
         [...state.localProjects, ...state.possibleProjects].find((lp) => lp.name === targetName);
       generatePatchAction({
         mode: 'fix',
         finding: f,
         targetProject: targetName,
-        targetPath: matchedLocal?.path || (!f.project ? state.xrayProjectPath : '') || ''
+        targetPath: matchedLocal?.path || (!f.project ? fallbackPath : '') || ''
       });
     });
     list.appendChild(card);
   }
 
-  const cleanChecklist = (a.shipChecklist || []).filter((c) => typeof c === 'string' && c.trim());
+  const cleanChecklist = safeStrList(a.shipChecklist);
   if (cleanChecklist.length) {
     check.classList.remove('hidden');
     check.innerHTML = `<div class="summary-box" style="margin-block-start:14px"><div class="card-sub">${esc(t('xray.checklist'))}</div><ul class="mini-list">${cleanChecklist.map((c) => `<li>${esc(c)}</li>`).join('')}</ul></div>`;
@@ -3254,11 +3544,13 @@ function renderFindings() {
 function renderQuickPrompts() {
   const box = $('quickPrompts');
   box.innerHTML = '';
+  const disabled = !state.sessionId || Boolean(state.loading);
   for (const key of ['chat.q1', 'chat.q2', 'chat.q3']) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'root-pill';
     b.textContent = t(key);
+    b.disabled = disabled;
     b.addEventListener('click', () => {
       $('chatInput').value = t(key);
       $('chatInput').focus();
@@ -3271,7 +3563,10 @@ function renderChatMessages() {
   const box = $('chatMessages');
   if (!box) return;
   if (!Array.isArray(state.chatHistory) || state.chatHistory.length === 0) {
-    box.innerHTML = emptyState({ text: t('empty.chat') });
+    box.innerHTML = emptyState({ text: t(state.sessionId ? 'empty.chat' : 'chat.disabledHint') });
+    if (!state.sessionId) {
+      box.querySelector('.empty-state')?.appendChild(createEmptyStateCta());
+    }
     return;
   }
   box.innerHTML = '';
@@ -3317,6 +3612,7 @@ function renderAll() {
   renderTriageBanner();
   renderGithubList();
   renderGauge();
+  renderBanner();
   renderWarnings();
   renderTelemetry();
   renderExportBar();
@@ -3331,17 +3627,13 @@ function renderAll() {
   if (state.loading) $('loadingText').textContent = t('loading.default');
 }
 
-/* =========================================================================
-   Export Reports (Markdown / JSON / Save to reports/ folder)
-   ========================================================================= */
 function buildExportJsonPayload({ scope = 'auto' } = {}) {
   const eff = resolveExportScope(scope);
+  const { telemetry, timings, packStats } = getScopedMetrics(eff);
   const cleanXray = state.xrayAnalysis
     ? {
         ...state.xrayAnalysis,
-        findings: Array.isArray(state.xrayAnalysis.findings)
-          ? state.xrayAnalysis.findings.filter(isValidFinding)
-          : []
+        findings: safeArr(state.xrayAnalysis.findings).filter(isValidFinding)
       }
     : null;
 
@@ -3351,34 +3643,38 @@ function buildExportJsonPayload({ scope = 'auto' } = {}) {
       scope: 'xray',
       projectName: state.xrayProjectName,
       projectPath: state.xrayProjectPath,
-      telemetry: state.lastTelemetry,
-      timings: state.lastTimings,
-      packStats: state.lastPackStats,
+      telemetry,
+      timings,
+      packStats,
       snapVerdict: findMatchingSnapResult(state.xrayProjectName, state.xrayProjectPath),
       xrayAnalysis: cleanXray
     };
   }
   if (eff === 'portfolio') {
-    return {
+    const out = {
       exportedAt: new Date().toISOString(),
       scope: 'portfolio',
       sourceMode: state.sourceMode,
       activeLens: state.activeLens,
-      telemetry: state.lastTelemetry,
-      timings: state.lastTimings,
-      packStats: state.lastPackStats,
+      telemetry,
+      timings,
+      packStats,
       portfolioAnalysis: state.portfolioAnalysis,
       snapGate: state.snapGate
     };
+    if (cleanXray && state.xrayScopeKind === 'portfolio_lens') {
+      out.lensAuditAnalysis = cleanXray;
+    }
+    return out;
   }
   return {
     exportedAt: new Date().toISOString(),
     scope: 'all',
     sourceMode: state.sourceMode,
     activeLens: state.activeLens,
-    telemetry: state.lastTelemetry,
-    timings: state.lastTimings,
-    packStats: state.lastPackStats,
+    telemetry,
+    timings,
+    packStats,
     portfolioAnalysis: state.portfolioAnalysis,
     snapGate: state.snapGate,
     xrayProjectName: state.xrayProjectName,
@@ -3446,34 +3742,44 @@ function buildAgentHandoffMarkdown({ scope = 'auto' } = {}) {
       lines.push(`### ${g.title} (${matched.length})`);
       for (const p of matched) {
         const pctStr = p.readinessPct == null ? '—' : `${p.readinessPct}%`;
+        const bList = safeStrList(p.blockers);
+        const nList = safeStrList(p.nextSteps);
+        const sList = safeStrList(p.salvageableAssets);
         lines.push(`- **${p.name}** (${pctStr})`);
-        if (p.blockers?.length) lines.push(`  - Blockers: ${p.blockers.join(' | ')}`);
-        if (p.nextSteps?.length) lines.push(`  - Next Actions: ${p.nextSteps.join(' | ')}`);
-        if (p.salvageableAssets?.length) lines.push(`  - Salvageable Modules: ${p.salvageableAssets.join(' | ')}`);
+        if (bList.length) lines.push(`  - Blockers: ${bList.join(' | ')}`);
+        if (nList.length) lines.push(`  - Next Actions: ${nList.join(' | ')}`);
+        if (sList.length) lines.push(`  - Salvageable Modules: ${sList.join(' | ')}`);
       }
       lines.push('');
     }
   }
 
-  const xa = eff === 'portfolio' ? null : state.xrayAnalysis;
+  const includeLensAuditInPortfolio = eff === 'portfolio' && state.xrayScopeKind === 'portfolio_lens';
+  const xa = eff === 'portfolio' && !includeLensAuditInPortfolio ? null : state.xrayAnalysis;
   if (xa) {
     lines.push(`## Deep X-Ray Summary — ${state.xrayProjectName || 'Repository'}`);
-    if (state.xrayProjectPath) lines.push(`- **Local Path**: \`${state.xrayProjectPath}\``);
+    if (state.xrayScopeKind !== 'portfolio_lens' && state.xrayProjectPath) {
+      lines.push(`- **Local Path**: \`${state.xrayProjectPath}\``);
+    }
     if (xa.healthScore != null) lines.push(`- **Health Score**: ${xa.healthScore}/100${xa.readinessVerdict ? ` (${xa.readinessVerdict})` : ''}`);
     if (xa.summary) lines.push('', xa.summary);
     lines.push('');
   }
 
   const findings = [
-    ...(eff === 'portfolio' ? [] : Array.isArray(state.xrayAnalysis?.findings) ? state.xrayAnalysis.findings : []),
-    ...(eff === 'xray' ? [] : Array.isArray(pa?.findings) ? pa.findings : [])
+    ...(eff === 'portfolio' && !includeLensAuditInPortfolio ? [] : safeArr(state.xrayAnalysis?.findings)),
+    ...(eff === 'xray' ? [] : safeArr(pa?.findings))
   ].filter(isValidFinding);
   if (findings.length > 0) {
     const order = { critical: 0, high: 1, medium: 2, info: 3 };
     const sorted = [...findings].sort((a, b) => (order[a.severity] ?? 9) - (order[b.severity] ?? 9));
     lines.push(`## Prioritized Engineering Issues & Fixes (${sorted.length})`);
     for (const f of sorted) {
-      const proj = f.project ? `[${f.project}] ` : state.xrayProjectName && eff !== 'portfolio' ? `[${state.xrayProjectName}] ` : '';
+      const proj = f.project
+        ? `[${f.project}] `
+        : state.xrayProjectName && eff !== 'portfolio' && state.xrayScopeKind !== 'portfolio_lens'
+          ? `[${state.xrayProjectName}] `
+          : '';
       lines.push(`- **[${String(f.severity || 'info').toUpperCase()}] ${proj}${f.title || ''}** — \`${f.file || ''}:${f.line ?? 1}\``);
       if (f.evidence) lines.push(`  - Evidence: ${f.evidence}`);
       if (f.impact) lines.push(`  - Impact: ${f.impact}`);
@@ -3482,10 +3788,8 @@ function buildAgentHandoffMarkdown({ scope = 'auto' } = {}) {
     lines.push('');
   }
 
-  const cleanHandoffChecklist = Array.isArray(state.xrayAnalysis?.shipChecklist)
-    ? state.xrayAnalysis.shipChecklist.filter((c) => typeof c === 'string' && c.trim())
-    : [];
-  if (eff !== 'portfolio' && cleanHandoffChecklist.length > 0) {
+  const cleanHandoffChecklist = safeStrList(state.xrayAnalysis?.shipChecklist);
+  if ((eff !== 'portfolio' || includeLensAuditInPortfolio) && cleanHandoffChecklist.length > 0) {
     lines.push('## Launch Checklist');
     for (const c of cleanHandoffChecklist) lines.push(`- [ ] ${c}`);
     lines.push('');
@@ -3515,8 +3819,7 @@ function buildExportMarkdown({ scope = 'auto' } = {}) {
       : `# RepoAtlas Report (${stampNow})`,
     ''
   ];
-  const tm = state.lastTelemetry;
-  const tim = state.lastTimings;
+  const { telemetry: tm, timings: tim } = getScopedMetrics(eff);
   if (tm) {
     lines.push('## SubQ Savant 1.4 Telemetry');
     lines.push(`- **Model**: \`${tm.model}\``);
@@ -3535,42 +3838,48 @@ function buildExportMarkdown({ scope = 'auto' } = {}) {
     if (pa.summary) lines.push('', pa.summary);
     lines.push('');
 
-    const cleanPaProjects = Array.isArray(pa.projects) ? pa.projects.filter((p) => isValidObj(p) && String(p.name || '').trim()) : [];
+    const cleanPaProjects = safeArr(pa.projects).filter((p) => isValidObj(p) && String(p.name || '').trim());
     if (cleanPaProjects.length > 0) {
       lines.push(`### Projects (${cleanPaProjects.length})`);
       for (const p of cleanPaProjects) {
+        const plats = safeStrList(p.targetPlatforms);
+        const svcs = safeStrList(p.onlineServices);
+        const feats = safeStrList(p.realFeatures);
+        const mocks = safeStrList(p.mockOrMissing);
+        const blks = safeStrList(p.blockers);
+        const nxts = safeStrList(p.nextSteps);
+        const salv = safeStrList(p.salvageableAssets);
         lines.push(`#### ${p.name} — ${p.status} (${p.readinessPct ?? 0}%)`);
         if (p.projectType) lines.push(`- **Type**: ${p.projectType} | **Priority**: ${p.priorityBucket || '-'}`);
-        if (p.targetPlatforms?.length) lines.push(`- **Platforms**: ${p.targetPlatforms.join(', ')}`);
-        if (p.onlineServices?.length) lines.push(`- **Online Services**: ${p.onlineServices.join(', ')}`);
+        if (plats.length) lines.push(`- **Platforms**: ${plats.join(', ')}`);
+        if (svcs.length) lines.push(`- **Online Services**: ${svcs.join(', ')}`);
         if (p.concept) lines.push(`- **Concept**: ${p.concept}`);
         if (p.summary) lines.push(`- **Summary**: ${p.summary}`);
-        if (p.realFeatures?.length) lines.push(`- **Real Features**: ${p.realFeatures.join(' | ')}`);
-        if (p.mockOrMissing?.length) lines.push(`- **Mock / Missing**: ${p.mockOrMissing.join(' | ')}`);
-        if (p.blockers?.length) lines.push(`- **Blockers**: ${p.blockers.join(' | ')}`);
-        if (p.nextSteps?.length) lines.push(`- **Next Steps**: ${p.nextSteps.join(' | ')}`);
-        if (p.salvageableAssets?.length) lines.push(`- **Salvageable Assets**: ${p.salvageableAssets.join(' | ')}`);
+        if (feats.length) lines.push(`- **Real Features**: ${feats.join(' | ')}`);
+        if (mocks.length) lines.push(`- **Mock / Missing**: ${mocks.join(' | ')}`);
+        if (blks.length) lines.push(`- **Blockers**: ${blks.join(' | ')}`);
+        if (nxts.length) lines.push(`- **Next Steps**: ${nxts.join(' | ')}`);
+        if (salv.length) lines.push(`- **Salvageable Assets**: ${salv.join(' | ')}`);
         lines.push('');
       }
     }
 
-    const cleanPatterns = Array.isArray(pa.crossRepoPatterns)
-      ? pa.crossRepoPatterns.filter((c) => isValidObj(c) && (String(c.title || '').trim() || String(c.recommendation || '').trim() || String(c.detail || '').trim()))
-      : [];
+    const cleanPatterns = safeArr(pa.crossRepoPatterns)
+      .filter((c) => isValidObj(c) && (String(c.title || '').trim() || String(c.recommendation || '').trim() || String(c.detail || '').trim()));
     if (cleanPatterns.length > 0) {
       lines.push(`### Cross-Repo Insights (${cleanPatterns.length})`);
       for (const c of cleanPatterns) {
-        const projs = c.involvedProjects || c.projects || [];
-        const refs = Array.isArray(c.fileRefs) && c.fileRefs.length ? ` [${c.fileRefs.join(', ')}]` : '';
+        const projs = safeStrList(c.involvedProjects).length ? safeStrList(c.involvedProjects) : safeStrList(c.projects);
+        const refsArr = safeStrList(c.fileRefs);
+        const refs = refsArr.length ? ` [${refsArr.join(', ')}]` : '';
         const detailText = c.detail || c.summary || '';
         lines.push(`- **[${String(c.severity || 'info').toUpperCase()}] ${c.title}** (${projs.join(', ')})${refs}: ${detailText}${c.recommendation ? ` -> ${c.recommendation}` : ''}`);
       }
       lines.push('');
     }
 
-    const cleanSys = Array.isArray(pa.reusableSystems)
-      ? pa.reusableSystems.filter((r) => isValidObj(r) && String(r.name || '').trim())
-      : [];
+    const cleanSys = safeArr(pa.reusableSystems)
+      .filter((r) => isValidObj(r) && String(r.name || '').trim());
     if (cleanSys.length > 0) {
       lines.push(`### Reusable Systems (${cleanSys.length})`);
       for (const r of cleanSys) {
@@ -3580,13 +3889,16 @@ function buildExportMarkdown({ scope = 'auto' } = {}) {
     }
   }
 
-  const xa = eff === 'portfolio' ? null : state.xrayAnalysis;
+  const includeLensAuditMd = eff === 'portfolio' && state.xrayScopeKind === 'portfolio_lens';
+  const xa = eff === 'portfolio' && !includeLensAuditMd ? null : state.xrayAnalysis;
   if (xa) {
     lines.push(`## Deep Audit — ${state.xrayProjectName || 'Analysis'}`);
-    if (state.xrayProjectPath) lines.push(`- **Local Path**: \`${state.xrayProjectPath}\``);
+    if (state.xrayScopeKind !== 'portfolio_lens' && state.xrayProjectPath) {
+      lines.push(`- **Local Path**: \`${state.xrayProjectPath}\``);
+    }
     if (xa.healthScore !== undefined) lines.push(`- **Health Score**: ${xa.healthScore}/100 (${xa.readinessVerdict || ''})`);
     if (xa.summary) lines.push('', xa.summary, '');
-    const cleanFindings = Array.isArray(xa.findings) ? xa.findings.filter(isValidFinding) : [];
+    const cleanFindings = safeArr(xa.findings).filter(isValidFinding);
     if (cleanFindings.length > 0) {
       lines.push(`### Findings (${cleanFindings.length})`);
       for (const f of cleanFindings) {
@@ -3597,9 +3909,7 @@ function buildExportMarkdown({ scope = 'auto' } = {}) {
       }
       lines.push('');
     }
-    const cleanMdChecklist = Array.isArray(xa.shipChecklist)
-      ? xa.shipChecklist.filter((item) => typeof item === 'string' && item.trim())
-      : [];
+    const cleanMdChecklist = safeStrList(xa.shipChecklist);
     if (cleanMdChecklist.length > 0) {
       lines.push('### Ship Checklist');
       for (const item of cleanMdChecklist) lines.push(`- [ ] ${item}`);
@@ -3698,9 +4008,14 @@ async function loadLatestSavedReport() {
 
     if (res.portfolio) {
       const p = res.portfolio;
+      const portActive = Boolean(res.portfolioSessionActive ?? (res.sessionActive && !preferXray));
       state.activeLens = p.lens || 'catalog';
-      state.sessionId = res.sessionActive ? (p.sessionId || state.sessionId) : null;
+      state.portfolioSessionId = portActive ? (p.sessionId || null) : null;
+      state.sessionId = state.portfolioSessionId || state.sessionId;
       state.portfolioAnalysis = p.analysis || null;
+      state.portfolioTelemetry = p.telemetry || null;
+      state.portfolioTimings = p.timings || null;
+      state.portfolioPackStats = p.packStats || null;
       state.lastTelemetry = p.telemetry || null;
       state.lastTimings = p.timings || null;
       state.lastPackStats = p.packStats || null;
@@ -3714,7 +4029,13 @@ async function loadLatestSavedReport() {
           : null;
       if (nestedLensAnalysis) {
         state.xrayAnalysis = nestedLensAnalysis;
+        state.xrayScopeKind = 'portfolio_lens';
         state.xrayProjectName = t(`lens.${p.lens}`);
+        state.xrayProjectPath = '';
+        state.xraySessionId = state.portfolioSessionId;
+        state.xrayTelemetry = p.telemetry || null;
+        state.xrayTimings = p.timings || null;
+        state.xrayPackStats = p.packStats || null;
       }
     }
     if (res.snapGate && Array.isArray(res.snapGate.results) && res.snapGate.results.length > 0) {
@@ -3728,11 +4049,17 @@ async function loadLatestSavedReport() {
     if (res.xray && !portfolioHasNewerLensXray) {
       rememberXrayResult(res.xray);
       const x = res.xray;
+      const xrayActive = Boolean(res.xraySessionActive ?? (res.sessionActive && preferXray));
       state.xrayAnalysis = x.analysis || null;
+      state.xrayScopeKind = 'single';
       state.xrayProjectName = x.project?.name || 'Repository';
       state.xrayProjectPath = x.project?.path || '';
+      state.xraySessionId = xrayActive ? (x.sessionId || null) : null;
+      state.xrayTelemetry = x.telemetry || null;
+      state.xrayTimings = x.timings || null;
+      state.xrayPackStats = x.packStats || null;
       if (preferXray) {
-        state.sessionId = res.sessionActive ? (x.sessionId || state.sessionId) : null;
+        state.sessionId = state.xraySessionId;
         state.lastTelemetry = x.telemetry || null;
         state.lastTimings = x.timings || null;
         state.lastPackStats = x.packStats || null;
@@ -3748,12 +4075,19 @@ async function loadLatestSavedReport() {
     }
     state.selectedNodeId = null;
     if (state.selectedLocalPaths.size > 0 || state.selectedGithubRepos.size > 0) {
-      state.lastPackStats = computeInstantPackStats();
+      state.previewPackStats = computeInstantPackStats();
+      state.lastPackStats = state.previewPackStats;
     }
     persistTabResults();
 
+    const targetPane =
+      preferXray || ((res.portfolio?.lens === 'audit' || res.portfolio?.lens === 'launch') && state.xrayAnalysis && !state.portfolioAnalysis?.projects?.length)
+        ? 'tab-findings'
+        : res.portfolio?.lens === 'templates' && !state.portfolioAnalysis?.projects?.length
+          ? 'tab-templates'
+          : 'tab-board';
     renderAll();
-    mainTabs.selectByPane(preferXray ? 'tab-findings' : 'tab-board');
+    mainTabs.selectByPane(targetPane);
     focusResults();
   } catch (err) {
     showError(err.message);
@@ -3771,6 +4105,7 @@ async function refreshHealth() {
 }
 
 async function discoverLocal(roots = []) {
+  if (state.loading) return;
   showError('');
   const ac = new AbortController();
   try {
@@ -3841,7 +4176,7 @@ function renderTriageBanner() {
         <button type="button" class="btn btn-outline btn-sm" id="btnDismissTriage">${esc(t('triage.dismissBtn'))}</button>
       </div>
     </div>
-    <div class="triage-meta">${esc(statsLine)}</div>
+    <div class="triage-meta" role="status" aria-live="polite">${esc(statsLine)}</div>
     ${tr.summary ? `<div class="hint" style="margin:0">${esc(tr.summary)}</div>` : ''}
     ${
       tr.excludedItems?.length
@@ -3887,6 +4222,7 @@ function renderTriageBanner() {
 }
 
 async function runAiTriage({ autoApply = false } = {}) {
+  if (state.loading) return;
   showError('');
   if (!ensureSubqKeyOrPrompt()) return;
   if (state.localProjects.length === 0) {
@@ -3954,6 +4290,7 @@ async function browseNativeFolder() {
 }
 
 async function runFullPcScan() {
+  if (state.loading) return;
   showError('');
   const drives = Array.from(state.selectedDrives);
   const ac = new AbortController();
@@ -4300,6 +4637,10 @@ function applyLensAnalysisResult(lens, data) {
 
   const analysis = data.analysis || {};
   if (lens === 'catalog') {
+    state.portfolioSessionId = data.sessionId || state.portfolioSessionId;
+    state.portfolioTelemetry = data.telemetry || null;
+    state.portfolioTimings = data.timings ?? state.portfolioTimings;
+    state.portfolioPackStats = data.packStats || state.portfolioPackStats;
     state.portfolioAnalysis = analysis;
     state.mapGraph = analysis.graph || null;
     state.mapLabel = { key: 'map.portfolio', vars: {} };
@@ -4307,6 +4648,10 @@ function applyLensAnalysisResult(lens, data) {
     state.statusFilter = 'all';
     mainTabs.selectByPane('tab-board');
   } else if (lens === 'templates') {
+    state.portfolioSessionId = data.sessionId || state.portfolioSessionId;
+    state.portfolioTelemetry = data.telemetry || null;
+    state.portfolioTimings = data.timings ?? state.portfolioTimings;
+    state.portfolioPackStats = data.packStats || state.portfolioPackStats;
     state.portfolioAnalysis = {
       ...(state.portfolioAnalysis || {}),
       ...analysis,
@@ -4315,8 +4660,25 @@ function applyLensAnalysisResult(lens, data) {
     };
     mainTabs.selectByPane('tab-templates');
   } else {
-    state.xrayAnalysis = analysis;
+    state.xrayScopeKind = 'portfolio_lens';
+    state.xrayProjectPath = '';
     state.xrayProjectName = t(`lens.${lens}`);
+    state.xraySessionId = data.sessionId || state.portfolioSessionId || state.sessionId;
+    state.xrayTelemetry = data.telemetry || null;
+    state.xrayTimings = data.timings ?? null;
+    state.xrayPackStats = data.packStats || state.portfolioPackStats || null;
+    state.xrayAnalysis = analysis;
+    if (safeArr(analysis.crossRepoPatterns).length || safeArr(analysis.duplicateGroups).length) {
+      state.portfolioAnalysis = {
+        ...(state.portfolioAnalysis || { lens, summary: analysis.summary || '', projects: [] }),
+        crossRepoPatterns: safeArr(analysis.crossRepoPatterns).length
+          ? analysis.crossRepoPatterns
+          : safeArr(state.portfolioAnalysis?.crossRepoPatterns),
+        duplicateGroups: safeArr(analysis.duplicateGroups).length
+          ? analysis.duplicateGroups
+          : safeArr(state.portfolioAnalysis?.duplicateGroups)
+      };
+    }
     state.severityFilter = 'all';
     mainTabs.selectByPane('tab-findings');
   }
@@ -4336,7 +4698,7 @@ function applyLensAnalysisResult(lens, data) {
   focusResults();
 }
 
-function mergeBatchResults(batchOutputs, lens) {
+function mergeBatchResults(batchOutputs, lens, totalBatchedProjects = 0) {
   const valid = batchOutputs.filter(Boolean);
   if (valid.length === 1) return valid[0];
   const nodeMap = new Map();
@@ -4359,12 +4721,13 @@ function mergeBatchResults(batchOutputs, lens) {
   const avgHealthScore = healthScores.length
     ? Math.round(healthScores.reduce((acc, s) => acc + s, 0) / healthScores.length)
     : null;
+  const countedProjects = valid.reduce((acc, a) => acc + (a.projects?.length || 0), 0) || totalBatchedProjects;
 
   const merged = {
     lens,
     summary: t('batch.mergedSummary', {
       batches: fmt(valid.length),
-      projects: fmt(valid.reduce((acc, a) => acc + (a.projects?.length || 0), 0))
+      projects: fmt(countedProjects)
     }),
     portfolioScore: avgPortfolioScore,
     healthScore: avgHealthScore,
@@ -4388,8 +4751,8 @@ function mergeBatchTelemetry(list) {
   if (valid.length === 1) return valid[0];
   const last = valid[valid.length - 1];
   const sumNum = (fn) => valid.reduce((acc, item) => acc + (Number(fn(item)) || 0), 0);
-  const costUsd = Number(sumNum((x) => x.costUsd).toFixed(4));
-  const sonnetEquivalentUsd = Number(sumNum((x) => x.sonnetEquivalentUsd).toFixed(4));
+  const costUsd = Number(sumNum((x) => x.costUsd).toFixed(6));
+  const sonnetEquivalentUsd = Number(sumNum((x) => x.sonnetEquivalentUsd).toFixed(6));
   return {
     model: last.model,
     promptTokens: sumNum((x) => x.promptTokens),
@@ -4438,12 +4801,13 @@ function mergeBatchTimings(list) {
 
 function ensureSubqKeyOrPrompt() {
   if (state.health?.hasSubqKey) return true;
-  showError(t('gate.demoModeHint'));
-  openSettings();
+  showErrorKey('gate.demoModeHint', {}, { tone: 'info' });
+  openSettings({ noticeKey: 'gate.demoModeHint' });
   return false;
 }
 
 async function runSnapLaunchGate() {
+  if (state.loading) return;
   showError('');
   if (!ensureSubqKeyOrPrompt()) return;
   const isGithub = state.sourceMode === 'github';
@@ -4491,6 +4855,7 @@ async function runPortfolioBrain({
   overrideLens = null,
   keepBatchPanel = false
 } = {}) {
+  if (state.loading) return;
   showError('');
   if (!ensureSubqKeyOrPrompt()) return;
   const isGithub = state.sourceMode === 'github';
@@ -4504,7 +4869,13 @@ async function runPortfolioBrain({
 
   // Zero-friction auto-split: compute live token total from currently selected projects
   const livePack = computeInstantPackStats();
-  const estTokens = livePack?.estimatedTokens || state.lastPackStats?.estimatedTokens || 0;
+  const selKey = getSelectionKey();
+  const hasExactPreview = Boolean(
+    state.previewPackStats && !state.previewPackStats._instant && state.previewPackStats._selectionKey === selKey
+  );
+  const estTokens = hasExactPreview
+    ? state.previewPackStats.estimatedTokens
+    : (livePack?.estimatedTokens || state.lastPackStats?.estimatedTokens || 0);
   const hasExplicitOverride = isGithub ? Boolean(overrideGithubRepos) : Boolean(overrideProjectPaths);
   const activeCount = isGithub ? githubRepos.length : projectPaths.length;
   if (!hasExplicitOverride && estTokens > BATCH_BUDGET_TOKENS && activeCount > 1) {
@@ -4546,6 +4917,7 @@ async function runPortfolioBrain({
 }
 
 async function runAllBatchesSequentially({ overrideLens = null } = {}) {
+  if (state.loading) return;
   showError('');
   if (!ensureSubqKeyOrPrompt()) return;
   if (!state.batchPlan?.batches?.length) autoSplitSelection();
@@ -4560,8 +4932,10 @@ async function runAllBatchesSequentially({ overrideLens = null } = {}) {
   const timingsList = [];
   const packStatsList = [];
   const batchSessionIds = [];
+  let completedProjects = 0;
   let lastData = null;
   let failedCount = 0;
+  let wasCancelled = false;
 
   let currentBatch = 1;
   try {
@@ -4589,12 +4963,14 @@ async function runAllBatchesSequentially({ overrideLens = null } = {}) {
       if (data.timings) timingsList.push(data.timings);
       if (data.packStats) packStatsList.push(data.packStats);
       if (data.sessionId) batchSessionIds.push(data.sessionId);
+      completedProjects += batches[i].projects.length;
       lastData = data;
     }
   } catch (err) {
     failedCount += 1;
     if (err.name === 'AbortError') {
-      showError(t('err.cancelled'));
+      wasCancelled = true;
+      if (outputs.length === 0) showError(t('err.cancelled'));
     } else {
       const localized = localizeErrorMessage(err.message);
       showError(batches.length > 1 ? `[${currentBatch}/${batches.length}] ${localized}` : localized);
@@ -4602,7 +4978,7 @@ async function runAllBatchesSequentially({ overrideLens = null } = {}) {
   }
 
   if (outputs.length > 0 && lastData) {
-    let merged = mergeBatchResults(outputs, lens);
+    let merged = mergeBatchResults(outputs, lens, completedProjects);
     if (outputs.length > 1 && failedCount === 0) {
       try {
         setLoading(true, t('loading.default'), ac, { keepTimer: true, progressPct: 92 });
@@ -4657,7 +5033,10 @@ async function runAllBatchesSequentially({ overrideLens = null } = {}) {
       }
     }
     setLoading(false);
-    if (failedCount > 0) {
+    if (wasCancelled) {
+      showError('');
+      merged.cancelledPartialWarning = true;
+    } else if (failedCount > 0) {
       merged.partialBatchWarning = true;
     }
     const mergedTelemetry = mergeBatchTelemetry(telemetries);
@@ -4691,8 +5070,10 @@ async function runAllBatchesSequentially({ overrideLens = null } = {}) {
 }
 
 async function runCachedLensAnalysis(lens) {
+  if (state.loading) return;
   showError('');
-  if (!state.sessionId) {
+  const targetSessionId = state.portfolioSessionId || state.sessionId;
+  if (!targetSessionId) {
     showError(t('err.runFirst'));
     return;
   }
@@ -4702,7 +5083,7 @@ async function runCachedLensAnalysis(lens) {
     const data = await apiPost(
       '/api/analyze/lens',
       {
-        sessionId: state.sessionId,
+        sessionId: targetSessionId,
         lens,
         language: currentLocale(),
         reasoningEffort: $('effortSelect').value
@@ -4718,6 +5099,7 @@ async function runCachedLensAnalysis(lens) {
 }
 
 async function runSingleXray(explicitPath = '', explicitGithub = '', { includeSubdirs = null } = {}) {
+  if (state.loading) return;
   showError('');
   if (!ensureSubqKeyOrPrompt()) return;
   const isGithub = state.sourceMode === 'github';
@@ -4745,14 +5127,18 @@ async function runSingleXray(explicitPath = '', explicitGithub = '', { includeSu
       }
     );
     state.sessionId = data.sessionId;
+    state.xraySessionId = data.sessionId;
     state.multiBatchCount = 0;
+    state.xrayScopeKind = 'single';
     state.xrayAnalysis = data.analysis;
     state.lastWarningAnalysis = data.analysis;
     state.xrayProjectName = data.project?.name || githubRepo || 'Repository';
     state.xrayProjectPath = data.project?.path || projectPath || '';
+    state.xrayTelemetry = data.telemetry;
+    state.xrayTimings = data.timings || null;
+    state.xrayPackStats = data.packStats;
     state.lastTelemetry = data.telemetry;
     state.lastTimings = data.timings || null;
-    state.lastPackStats = data.packStats;
     state.chatHistory = [];
     state.mapGraph = data.analysis.architecture;
     state.mapLabel = { key: 'map.repo', vars: { name: state.xrayProjectName } };
@@ -4788,6 +5174,7 @@ async function runSingleXray(explicitPath = '', explicitGithub = '', { includeSu
 
 async function submitChat(e) {
   e.preventDefault();
+  if (state.loading) return;
   showError('');
   if (!ensureSubqKeyOrPrompt()) return;
   const question = $('chatInput').value.trim();
@@ -4844,11 +5231,32 @@ async function submitChat(e) {
   }
 }
 
+function setBackgroundInert(on) {
+  const shell = document.querySelector('.app-shell');
+  if (!shell) return;
+  shell.inert = Boolean(on);
+  if (on) shell.setAttribute('aria-hidden', 'true');
+  else shell.removeAttribute('aria-hidden');
+}
+
+function wireBackdropClose(modalEl, closeFn) {
+  if (!modalEl) return;
+  let downOnBackdrop = false;
+  modalEl.addEventListener('mousedown', (e) => {
+    downOnBackdrop = e.target === modalEl;
+  });
+  modalEl.addEventListener('click', (e) => {
+    if (downOnBackdrop && e.target === modalEl) closeFn();
+    downOnBackdrop = false;
+  });
+}
+
 /* ---------- Folder breakdown / split dialog ---------- */
 let breakdownState = null;
 
 function closeBreakdownModal() {
   $('breakdownModal').hidden = true;
+  setBackgroundInert(false);
   lastFocus?.focus?.();
 }
 
@@ -4879,6 +5287,7 @@ function renderDiffViewer(patchText) {
 
 function closePatchModal() {
   $('patchModal').hidden = true;
+  setBackgroundInert(false);
   lastFocus?.focus?.();
 }
 
@@ -4960,7 +5369,8 @@ function openPatchModal(data) {
   $('btnCopyGitApply').disabled = !patchState.patch;
 
   $('patchModal').hidden = false;
-  $('btnDownloadPatch').focus();
+  setBackgroundInert(true);
+  ($('patchDiffView') || $('btnClosePatch'))?.focus();
 }
 
 function downloadCurrentPatch() {
@@ -4987,7 +5397,7 @@ async function copyCurrentGitApply() {
       btn.textContent = prev;
     }, 1800);
   } catch {
-    showError(patchState.applyCommand);
+    showErrorKey('err.clipboardFailed');
   }
 }
 
@@ -5030,9 +5440,14 @@ async function generatePatchAction({
   targetProject = '',
   targetPath = ''
 } = {}) {
+  if (state.loading) return;
   showError('');
   if (!ensureSubqKeyOrPrompt()) return;
-  if (!state.sessionId) {
+  const targetSessionId =
+    mode === 'fix' && state.xrayScopeKind === 'single'
+      ? (state.xraySessionId || state.sessionId)
+      : (state.portfolioSessionId || state.sessionId || state.xraySessionId);
+  if (!targetSessionId) {
     showError(t('err.runFirst'));
     return;
   }
@@ -5042,7 +5457,7 @@ async function generatePatchAction({
     const data = await apiPost(
       '/api/generate-patch',
       {
-        sessionId: state.sessionId,
+        sessionId: targetSessionId,
         mode,
         finding,
         system,
@@ -5136,6 +5551,7 @@ async function openBreakdownModal(projectPath) {
     };
     renderBreakdownModal();
     $('breakdownModal').hidden = false;
+    setBackgroundInert(true);
     $('btnCloseBreakdown').focus();
   } catch (err) {
     showError(err.message);
@@ -5145,16 +5561,24 @@ async function openBreakdownModal(projectPath) {
 /* ---------- Settings dialog ---------- */
 let lastFocus = null;
 
-function openSettings() {
+function openSettings({ noticeKey = null } = {}) {
   lastFocus = document.activeElement;
   renderSavantBadge();
   $('settingsModal').hidden = false;
-  $('modalFeedback').classList.add('hidden');
+  setBackgroundInert(true);
+  const fb = $('modalFeedback');
+  if (noticeKey) {
+    fb.textContent = t(noticeKey);
+    fb.classList.remove('hidden');
+  } else {
+    fb.classList.add('hidden');
+  }
   $('modalSubqKey').focus();
 }
 
 function closeSettings() {
   $('settingsModal').hidden = true;
+  setBackgroundInert(false);
   lastFocus?.focus?.();
 }
 
@@ -5168,6 +5592,7 @@ function trapFocus(e) {
     : null;
   if (!activeModal) return;
   if (e.key === 'Escape') {
+    e.preventDefault();
     if (activeModal === $('breakdownModal')) closeBreakdownModal();
     else if (activeModal === $('patchModal')) closePatchModal();
     else closeSettings();
@@ -5180,6 +5605,11 @@ function trapFocus(e) {
   if (focusable.length === 0) return;
   const first = focusable[0];
   const last = focusable[focusable.length - 1];
+  if (!activeModal.contains(document.activeElement)) {
+    e.preventDefault();
+    (e.shiftKey ? last : first).focus();
+    return;
+  }
   if (e.shiftKey && document.activeElement === first) {
     e.preventDefault();
     last.focus();
@@ -5207,7 +5637,8 @@ async function testKeyOnly(subqApiKey) {
 async function saveKeys({ subqApiKey, githubToken, persistToEnv, clearAll = false }) {
   const fb = $('modalFeedback');
   fb.classList.remove('hidden');
-  if (!clearAll && subqApiKey === undefined && githubToken === undefined) {
+  const hasExisting = Boolean(state.health?.hasSubqKey || state.health?.hasGithubToken);
+  if (!clearAll && subqApiKey === undefined && githubToken === undefined && !hasExisting) {
     fb.textContent = t('gate.needKey');
     return false;
   }
@@ -5288,8 +5719,10 @@ function wireEvents() {
     } catch {
       /* ignore */
     }
+    renderTelemetry();
     renderExportBar();
   });
+  $('btnDemoAddKey')?.addEventListener('click', () => openSettings());
   window.addEventListener('beforeunload', (e) => {
     if (!isWorkInProgress()) return;
     e.preventDefault();
@@ -5350,6 +5783,10 @@ function wireEvents() {
   $('btnScanCustom').addEventListener('click', () => {
     const v = $('customRootInput').value.trim();
     if (v) discoverLocal([v]);
+    else {
+      showErrorKey('err.enterPath');
+      $('customRootInput')?.focus();
+    }
   });
   $('customRootInput').addEventListener('change', () => persistDiscoveryState());
   $('customRootInput').addEventListener('keydown', (e) => e.key === 'Enter' && $('btnScanCustom').click());
@@ -5433,15 +5870,15 @@ function wireEvents() {
   $('btnZoomOut').addEventListener('click', () => zoom(-0.2));
   $('btnZoomReset').addEventListener('click', () => zoom(0));
 
-  $('btnOpenSettings').addEventListener('click', openSettings);
+  $('btnOpenSettings').addEventListener('click', () => openSettings());
   $('btnCloseSettings').addEventListener('click', closeSettings);
-  $('settingsModal').addEventListener('mousedown', (e) => e.target === $('settingsModal') && closeSettings());
+  wireBackdropClose($('settingsModal'), closeSettings);
   $('btnCloseBreakdown').addEventListener('click', closeBreakdownModal);
   $('btnCancelBreakdown').addEventListener('click', closeBreakdownModal);
-  $('breakdownModal').addEventListener('mousedown', (e) => e.target === $('breakdownModal') && closeBreakdownModal());
+  wireBackdropClose($('breakdownModal'), closeBreakdownModal);
   $('btnClosePatch')?.addEventListener('click', closePatchModal);
   $('btnCancelPatch')?.addEventListener('click', closePatchModal);
-  $('patchModal')?.addEventListener('mousedown', (e) => e.target === $('patchModal') && closePatchModal());
+  wireBackdropClose($('patchModal'), closePatchModal);
   $('btnDownloadPatch')?.addEventListener('click', downloadCurrentPatch);
   $('btnCopyGitApply')?.addEventListener('click', copyCurrentGitApply);
   $('btnDryRunPatch')?.addEventListener('click', runPatchDryRunCheck);
@@ -5493,32 +5930,33 @@ function wireEvents() {
     renderTriageBanner();
   });
   await setLocale(initialLocale());
-  await refreshHealth().catch(() => {});
 
-  let restoreGhUser = '';
-  let savedTab = '';
   const savedMode =
     localStorage.getItem(NAV_SOURCE_KEY) || sessionStorage.getItem(TAB_SOURCE_KEY) || '';
   const savedGhDone =
     (localStorage.getItem(NAV_GH_DONE_KEY) || sessionStorage.getItem(TAB_GH_DONE_KEY)) === '1';
-  restoreGhUser =
+  const restoreGhUser =
     localStorage.getItem(NAV_GH_USER_KEY) || sessionStorage.getItem(TAB_GH_USER_KEY) || '';
-  savedTab = localStorage.getItem(NAV_ACTIVE_TAB_KEY) || '';
+  const savedTab = localStorage.getItem(NAV_ACTIVE_TAB_KEY) || '';
 
-  // 1. Restore discovery cache (localStorage first, then server reports/latest-discovery.json fallback)
+  await refreshHealth().catch(() => {});
+
+  // 1. Restore discovery cache (localStorage + server reports/latest-discovery.json freshness check)
   let discoveryCache = readJsonStorage(localStorage, DISCOVERY_CACHE_KEY);
   let hasDiscovery = applyDiscoveryCache(discoveryCache);
-  if (!hasDiscovery) {
-    try {
-      const srv = await (await fetch('/api/discovery/cache')).json();
-      if (srv?.hasCache && srv.cache) {
+  try {
+    const srv = await (await fetch('/api/discovery/cache')).json();
+    if (srv?.hasCache && srv.cache) {
+      const localMs = discoveryCache?.savedAt ? Date.parse(discoveryCache.savedAt) || 0 : 0;
+      const srvMs = srv.cache.savedAt ? Date.parse(srv.cache.savedAt) || 0 : 0;
+      if (!hasDiscovery || srvMs > localMs) {
         discoveryCache = srv.cache;
         hasDiscovery = applyDiscoveryCache(srv.cache);
         if (hasDiscovery) persistDiscoveryState({ syncServer: false });
       }
-    } catch {
-      /* ignore */
     }
+  } catch {
+    /* ignore */
   }
 
   // 2. Restore completed navigation mode (works both with SubQ API key and demo explore mode)
@@ -5550,9 +5988,12 @@ function wireEvents() {
   ) {
     state.activeLens = savedResults.activeLens || 'catalog';
     state.sessionId = savedResults.sessionId || null;
+    state.portfolioSessionId = savedResults.portfolioSessionId || null;
+    state.xraySessionId = savedResults.xraySessionId || null;
     state.portfolioAnalysis = savedResults.portfolioAnalysis || null;
     state.snapGate = savedResults.snapGate || null;
     state.xrayAnalysis = savedResults.xrayAnalysis || null;
+    state.xrayScopeKind = savedResults.xrayScopeKind || (savedResults.xrayAnalysis ? (savedResults.xrayProjectPath ? 'single' : null) : null);
     state.xrayProjectName = savedResults.xrayProjectName || '';
     state.xrayProjectPath = savedResults.xrayProjectPath || '';
     if (savedResults.xrayHistory && isValidObj(savedResults.xrayHistory)) {
@@ -5562,6 +6003,12 @@ function wireEvents() {
     state.lastTelemetry = savedResults.lastTelemetry || null;
     state.lastTimings = savedResults.lastTimings || null;
     state.lastPackStats = savedResults.lastPackStats || null;
+    state.portfolioTelemetry = savedResults.portfolioTelemetry || null;
+    state.portfolioTimings = savedResults.portfolioTimings || null;
+    state.portfolioPackStats = savedResults.portfolioPackStats || null;
+    state.xrayTelemetry = savedResults.xrayTelemetry || null;
+    state.xrayTimings = savedResults.xrayTimings || null;
+    state.xrayPackStats = savedResults.xrayPackStats || null;
     state.mapGraph = savedResults.mapGraph || null;
     state.mapLabel = savedResults.mapLabel || { key: 'map.portfolio', vars: {} };
     state.chatHistory = Array.isArray(savedResults.chatHistory) ? savedResults.chatHistory : [];
@@ -5570,6 +6017,10 @@ function wireEvents() {
   // Reconcile against server latest reports (hydrates if localStorage was cleared or tab reopened)
   try {
     const latest = await (await fetch('/api/reports/latest')).json();
+    const portActive = Boolean(latest?.portfolioSessionActive ?? latest?.sessionActive);
+    const xrayActive = Boolean(latest?.xraySessionActive ?? latest?.sessionActive);
+    if (!portActive) state.portfolioSessionId = null;
+    if (!xrayActive) state.xraySessionId = null;
     if (!latest?.sessionActive) {
       state.sessionId = null;
     }
@@ -5600,8 +6051,12 @@ function wireEvents() {
     if (latest?.hasPortfolio && serverPortfolioOverridesLocal && portfolioIsFreshForScan) {
       const p = latest.portfolio;
       state.activeLens = p.lens || state.activeLens;
-      state.sessionId = latest.sessionActive ? (p.sessionId || state.sessionId) : state.sessionId;
+      state.portfolioSessionId = portActive ? (p.sessionId || state.portfolioSessionId) : null;
+      state.sessionId = state.portfolioSessionId || state.sessionId;
       state.portfolioAnalysis = p.analysis || null;
+      state.portfolioTelemetry = p.telemetry || state.portfolioTelemetry;
+      state.portfolioTimings = p.timings || state.portfolioTimings;
+      state.portfolioPackStats = p.packStats || state.portfolioPackStats;
       state.lastTelemetry = p.telemetry || state.lastTelemetry;
       state.lastTimings = p.timings || state.lastTimings;
       state.lastPackStats = p.packStats || state.lastPackStats;
@@ -5615,7 +6070,13 @@ function wireEvents() {
           : null;
       if (nestedLensAnalysis) {
         state.xrayAnalysis = nestedLensAnalysis;
+        state.xrayScopeKind = 'portfolio_lens';
         state.xrayProjectName = t(`lens.${p.lens}`);
+        state.xrayProjectPath = '';
+        state.xraySessionId = state.portfolioSessionId;
+        state.xrayTelemetry = p.telemetry || state.xrayTelemetry;
+        state.xrayTimings = p.timings || state.xrayTimings;
+        state.xrayPackStats = p.packStats || state.xrayPackStats;
       }
     }
     if (latest?.xrayHistory && isValidObj(latest.xrayHistory)) {
@@ -5631,10 +6092,15 @@ function wireEvents() {
     if (latest?.hasXray && serverXrayOverridesLocal && xrayIsFreshForScan && !portfolioHasNewerLensXray) {
       const x = latest.xray;
       state.xrayAnalysis = x.analysis || null;
+      state.xrayScopeKind = 'single';
       state.xrayProjectName = x.project?.name || state.xrayProjectName || 'Repository';
-      state.xrayProjectPath = x.project?.path || state.xrayProjectPath || '';
+      state.xrayProjectPath = x.project?.path || '';
+      state.xraySessionId = xrayActive ? (x.sessionId || state.xraySessionId) : null;
+      state.xrayTelemetry = x.telemetry || state.xrayTelemetry;
+      state.xrayTimings = x.timings || state.xrayTimings;
+      state.xrayPackStats = x.packStats || state.xrayPackStats;
       if (!state.portfolioAnalysis || xraySavedMs >= portSavedMs) {
-        state.sessionId = latest.sessionActive ? (x.sessionId || state.sessionId) : state.sessionId;
+        state.sessionId = state.xraySessionId || state.sessionId;
         state.lastTelemetry = x.telemetry || state.lastTelemetry;
         state.lastTimings = x.timings || state.lastTimings;
         state.lastPackStats = x.packStats || state.lastPackStats;
@@ -5656,7 +6122,8 @@ function wireEvents() {
   }
 
   if (hasDiscovery && (state.selectedLocalPaths.size > 0 || state.selectedGithubRepos.size > 0)) {
-    state.lastPackStats = computeInstantPackStats();
+    state.previewPackStats = computeInstantPackStats();
+    state.lastPackStats = state.previewPackStats;
   }
 
   renderAll();

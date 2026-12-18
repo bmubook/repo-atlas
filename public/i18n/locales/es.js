@@ -91,7 +91,10 @@ export default {
   'ghSetup.reopenBtn': 'Opciones de GitHub',
 
   'mode.activeLocal': 'Fuente activa: PC local',
+  'mode.activeDemo': 'Modo vista previa: Demo',
   'mode.activeGithub': 'Fuente activa: GitHub',
+  'demo.bannerText': 'Modo vista previa activo — descubrimiento, conteo de tokens, ocultación de secretos y exportación local activos; añade tu clave SubQ API para ejecutar el análisis IA.',
+  'demo.addKeyBtn': 'Añadir clave SubQ API',
   'mode.switch': 'Cambiar fuente',
 
   'src.controls': 'Fuentes de proyectos y controles de análisis',
@@ -209,6 +212,7 @@ export default {
   'run.portfolioN': 'Ejecutar el cerebro en {n} seleccionados',
   'run.portfolioBatches': 'Dividir y analizar {n} seleccionados ({batches} lotes)',
   'run.xray': 'Radiografía y mapa de un proyecto',
+  'run.xrayNamed': 'Radiografía y mapa: {name}',
   'run.hint': 'Selecciona al menos un proyecto en el paso 2 para continuar.',
 
   'tabs.label': 'Resultados',
@@ -280,6 +284,7 @@ export default {
   'priority.safe_to_archive': 'Seguro archivar',
 
   'tpl.empty': 'Ejecuta el catálogo principal o la vista de plantillas, o exporta directamente un proyecto local abajo para Claude Sonnet.',
+  'tpl.emptyGithub': 'Ejecuta el catálogo principal o la vista de plantillas para extraer módulos reutilizables de tus repositorios de GitHub seleccionados.',
   'tpl.sectionSystems': 'Sistemas reutilizables extraídos (Savant)',
   'tpl.localReadyTitle': 'Exportación local rápida (0 tokens)',
   'tpl.localReadyDesc': 'Empaqueta los proyectos seleccionados en carpetas limpias sin secretos con un prompt para Claude Sonnet.',
@@ -350,6 +355,7 @@ export default {
   'chat.q2': '¿Qué código productivo podemos rescatar de repos inactivos?',
   'chat.q3': 'Lista las fallas críticas con archivo y número de línea.',
   'chat.quick': 'Preguntas sugeridas',
+  'chat.disabledHint': 'Ejecuta primero el análisis del portafolio o una radiografía para activar el chat en caché.',
 
   'settings.title': 'Configuración de claves API',
   'settings.close': 'Cerrar configuración',
@@ -486,6 +492,11 @@ export default {
   'snap.action.refactor_first': 'Refactorizar primero',
   'disc.searchAria': 'Buscar proyectos locales',
   'warn.partialBatch': 'Nota: algunos lotes fallaron durante la ejecución dividida; se muestran solo los lotes completados.',
+  'warn.batchCancelledPartial': 'Ejecución por lotes cancelada — se muestran resultados parciales de los lotes completados.',
+  'err.clipboardFailed': 'No se pudo copiar al portapapeles automáticamente. Revisa los permisos del navegador.',
+  'err.enterPath': 'Introduce primero una ruta de carpeta o pulsa Examinar.',
+  'board.filterEmpty': 'Ningún proyecto coincide con este filtro de estado.',
+  'board.showAll': 'Mostrar todos',
   'err.scanIncomplete': 'El flujo de escaneo completo finalizó antes de completarse.',
   'board.viewToggleAria': 'Densidad de tarjetas'
 };
