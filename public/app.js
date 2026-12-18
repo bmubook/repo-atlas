@@ -85,6 +85,7 @@ const RESULTS_CACHE_KEY = 'ra-results-cache-v1';
 const AUTO_TRIAGE_KEY = 'ra-auto-triage-v1';
 const SNAP_COLLAPSED_KEY = 'ra-snap-collapsed-v1';
 const BOARD_VIEW_KEY = 'ra-board-view-v1';
+const GUIDE_DISMISSED_KEY = 'ra-guide-dismissed-v1';
 // Legacy sessionStorage keys kept only for one-time migration
 const TAB_SOURCE_KEY = 'ra-tab-source';
 const TAB_GH_DONE_KEY = 'ra-tab-gh-done';
@@ -843,7 +844,12 @@ function renderStage() {
   $('localSearchRow')?.toggleAttribute('hidden', !isLocal);
   $('btnAiTriage')?.classList.toggle('hidden', !isLocal || state.localProjects.length < 2);
   $('autoTriageWrap')?.classList.toggle('hidden', !isLocal);
+  document.querySelector('[data-help="aiTriage"]')?.classList.toggle('hidden', !isLocal);
   $('triageBanner')?.classList.toggle('hidden', !isLocal || !state.triageResult);
+  renderQuickStartBanner();
+  if (activeHelpTrigger && (activeHelpTrigger.closest('[hidden]') || activeHelpTrigger.offsetParent === null)) {
+    closeHelpPopover();
+  }
   $('projectChecklist').hidden = !isLocal;
   $('ghRepoList').hidden = isLocal;
   if (!isLocal) {
@@ -5255,6 +5261,7 @@ function wireBackdropClose(modalEl, closeFn) {
 let breakdownState = null;
 
 function closeBreakdownModal() {
+  closeHelpPopover();
   $('breakdownModal').hidden = true;
   setBackgroundInert(false);
   lastFocus?.focus?.();
@@ -5286,6 +5293,7 @@ function renderDiffViewer(patchText) {
 }
 
 function closePatchModal() {
+  closeHelpPopover();
   $('patchModal').hidden = true;
   setBackgroundInert(false);
   lastFocus?.focus?.();
@@ -5560,6 +5568,96 @@ async function openBreakdownModal(projectPath) {
 
 /* ---------- Settings dialog ---------- */
 let lastFocus = null;
+let activeHelpTrigger = null;
+
+function renderQuickStartBanner() {
+  const banner = $('quickStartBanner');
+  if (!banner) return;
+  let dismissed = false;
+  try {
+    dismissed = localStorage.getItem(GUIDE_DISMISSED_KEY) === '1';
+  } catch {
+    dismissed = false;
+  }
+  banner.classList.toggle('hidden', dismissed);
+}
+
+function positionHelpPopover(trigger) {
+  const pop = $('helpPopover');
+  if (!pop || !trigger) return;
+  const r = trigger.getBoundingClientRect();
+  const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+  const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+  const margin = 12;
+  const gap = 8;
+  const pw = pop.offsetWidth || 300;
+  const ph = pop.offsetHeight || 120;
+
+  let left = document.documentElement.dir === 'rtl' ? r.left : r.right - pw;
+  if (left + pw > vw - margin) left = vw - pw - margin;
+  if (left < margin) left = margin;
+
+  let top = r.bottom + gap;
+  if (top + ph > vh - margin && r.top - ph - gap >= margin) {
+    top = r.top - ph - gap;
+  } else if (top + ph > vh - margin) {
+    top = Math.max(margin, vh - ph - margin);
+  }
+
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.top = `${Math.round(top)}px`;
+}
+
+function renderHelpPopoverContent(helpId) {
+  const titleEl = $('helpPopoverTitle');
+  const bodyEl = $('helpPopoverBody');
+  if (!titleEl || !bodyEl || !helpId) return;
+  titleEl.textContent = t(`help.${helpId}.title`);
+  bodyEl.textContent = t(`help.${helpId}.body`);
+}
+
+function closeHelpPopover({ restoreFocus = false } = {}) {
+  const pop = $('helpPopover');
+  const prevTrigger = activeHelpTrigger;
+  if (prevTrigger) prevTrigger.setAttribute('aria-expanded', 'false');
+  activeHelpTrigger = null;
+  if (pop) pop.hidden = true;
+  if (restoreFocus && prevTrigger && prevTrigger.isConnected && !prevTrigger.closest('[hidden]')) {
+    prevTrigger.focus();
+  }
+}
+
+function openHelpPopover(trigger) {
+  const pop = $('helpPopover');
+  const helpId = trigger?.getAttribute('data-help') || '';
+  if (!pop || !helpId) return;
+  if (activeHelpTrigger === trigger && !pop.hidden) {
+    closeHelpPopover();
+    return;
+  }
+  closeHelpPopover();
+  activeHelpTrigger = trigger;
+  trigger.setAttribute('aria-expanded', 'true');
+  renderHelpPopoverContent(helpId);
+  pop.hidden = false;
+  positionHelpPopover(trigger);
+  $('btnCloseHelpPopover')?.focus();
+}
+
+function openHelpGuide() {
+  closeHelpPopover();
+  lastFocus = document.activeElement;
+  $('helpGuideModal').hidden = false;
+  setBackgroundInert(true);
+  $('btnCloseHelpGuide')?.focus();
+}
+
+function closeHelpGuide() {
+  closeHelpPopover();
+  $('helpGuideModal').hidden = true;
+  setBackgroundInert(false);
+  lastFocus?.focus?.();
+}
 
 function openSettings({ noticeKey = null } = {}) {
   lastFocus = document.activeElement;
@@ -5577,16 +5675,32 @@ function openSettings({ noticeKey = null } = {}) {
 }
 
 function closeSettings() {
+  closeHelpPopover();
   $('settingsModal').hidden = true;
   setBackgroundInert(false);
   lastFocus?.focus?.();
 }
 
 function trapFocus(e) {
+  const pop = $('helpPopover');
+  if (pop && !pop.hidden) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeHelpPopover({ restoreFocus: true });
+      return;
+    }
+    if (e.key === 'Tab' && pop.contains(document.activeElement)) {
+      e.preventDefault();
+      $('btnCloseHelpPopover')?.focus();
+      return;
+    }
+  }
   const activeModal = !$('breakdownModal').hidden
     ? $('breakdownModal')
     : !$('patchModal').hidden
     ? $('patchModal')
+    : !$('helpGuideModal').hidden
+    ? $('helpGuideModal')
     : !$('settingsModal').hidden
     ? $('settingsModal')
     : null;
@@ -5595,6 +5709,7 @@ function trapFocus(e) {
     e.preventDefault();
     if (activeModal === $('breakdownModal')) closeBreakdownModal();
     else if (activeModal === $('patchModal')) closePatchModal();
+    else if (activeModal === $('helpGuideModal')) closeHelpGuide();
     else closeSettings();
     return;
   }
@@ -5870,6 +5985,56 @@ function wireEvents() {
   $('btnZoomOut').addEventListener('click', () => zoom(-0.2));
   $('btnZoomReset').addEventListener('click', () => zoom(0));
 
+  $('btnOpenHelpGuide')?.addEventListener('click', () => openHelpGuide());
+  $('btnCloseHelpGuide')?.addEventListener('click', closeHelpGuide);
+  $('btnCloseHelpGuideFooter')?.addEventListener('click', closeHelpGuide);
+  wireBackdropClose($('helpGuideModal'), closeHelpGuide);
+  $('btnQuickStartFullGuide')?.addEventListener('click', () => openHelpGuide());
+  $('btnDismissQuickStart')?.addEventListener('click', () => {
+    try {
+      localStorage.setItem(GUIDE_DISMISSED_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+    renderQuickStartBanner();
+  });
+  $('btnRestoreQuickStart')?.addEventListener('click', () => {
+    try {
+      localStorage.removeItem(GUIDE_DISMISSED_KEY);
+    } catch {
+      /* ignore */
+    }
+    renderQuickStartBanner();
+    closeHelpGuide();
+  });
+  $('btnCloseHelpPopover')?.addEventListener('click', () => closeHelpPopover({ restoreFocus: true }));
+  document.addEventListener('click', (e) => {
+    const trigger = e.target.closest?.('.help-tip[data-help]');
+    if (trigger) {
+      e.preventDefault();
+      e.stopPropagation();
+      openHelpPopover(trigger);
+      return;
+    }
+    const pop = $('helpPopover');
+    if (pop && !pop.hidden && !pop.contains(e.target)) {
+      closeHelpPopover();
+    }
+  });
+  window.addEventListener('resize', () => {
+    if (!$('helpPopover')?.hidden) closeHelpPopover();
+  });
+  window.addEventListener(
+    'scroll',
+    (e) => {
+      const pop = $('helpPopover');
+      if (!pop || pop.hidden) return;
+      if (e.target && e.target !== document && pop.contains(e.target)) return;
+      closeHelpPopover();
+    },
+    true
+  );
+
   $('btnOpenSettings').addEventListener('click', () => openSettings());
   $('btnCloseSettings').addEventListener('click', closeSettings);
   wireBackdropClose($('settingsModal'), closeSettings);
@@ -5928,8 +6093,13 @@ function wireEvents() {
     $('langSelect').value = code;
     renderAll();
     renderTriageBanner();
+    if (activeHelpTrigger && !$('helpPopover')?.hidden) {
+      renderHelpPopoverContent(activeHelpTrigger.getAttribute('data-help'));
+      positionHelpPopover(activeHelpTrigger);
+    }
   });
   await setLocale(initialLocale());
+  renderQuickStartBanner();
 
   const savedMode =
     localStorage.getItem(NAV_SOURCE_KEY) || sessionStorage.getItem(TAB_SOURCE_KEY) || '';

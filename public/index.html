@@ -76,6 +76,11 @@
           </select>
         </div>
 
+        <button class="btn btn-outline" id="btnOpenHelpGuide" type="button" aria-haspopup="dialog" data-i18n-aria-label="header.guideAria" aria-label="Open quick-start usage guide">
+          <span class="help-badge-icon" aria-hidden="true">?</span>
+          <span data-i18n="header.guideBtn">Guide</span>
+        </button>
+
         <button class="btn btn-outline" id="btnOpenSettings" type="button" aria-haspopup="dialog">
           <span id="keyStatusDot" class="status-dot missing" aria-hidden="true"></span>
           <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M16 7l3 3M14 9l2 2"/></svg>
@@ -117,8 +122,14 @@
 
             <div id="gateFeedback" class="modal-feedback hidden" role="status" aria-live="polite"></div>
 
-            <button class="btn btn-primary btn-lg" id="btnGateConnect" type="submit" data-i18n="gate.connectBtn">Test connection &amp; continue</button>
-            <button class="btn btn-outline" id="btnGateExploreDemo" type="button" data-i18n="gate.exploreDemoBtn">Explore demo workspace first (no API key needed)</button>
+            <div class="action-with-help">
+              <button class="btn btn-primary btn-lg" id="btnGateConnect" type="submit" data-i18n="gate.connectBtn">Test connection &amp; continue</button>
+              <button class="help-tip" type="button" data-help="gateConnect" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button>
+            </div>
+            <div class="action-with-help">
+              <button class="btn btn-outline" id="btnGateExploreDemo" type="button" data-i18n="gate.exploreDemoBtn">Explore demo workspace first (no API key needed)</button>
+              <button class="help-tip" type="button" data-help="gateDemo" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button>
+            </div>
             <p class="hint" data-i18n="gate.demoModeHint" style="margin:4px 0 0;font-size:0.84rem;">Preview mode (no SubQ key yet) — discovery, BPE token sizing, secret redaction and 0-token template export are active. Add your SUBQ_API_KEY anytime to run AI analysis.</p>
           </form>
 
@@ -156,7 +167,10 @@
             </span>
             <h2 data-i18n="choose.localTitle">Local projects on this PC</h2>
             <p data-i18n="choose.localDesc">Auto-detect Antigravity, Cursor, Claude Code and VS Code folders, scan drives live, catch duplicate copies, and export reusable templates.</p>
-            <button class="btn btn-primary" id="btnChooseLocal" type="button" data-i18n="choose.localBtn">Use local projects</button>
+            <div class="action-with-help">
+              <button class="btn btn-primary" id="btnChooseLocal" type="button" data-i18n="choose.localBtn">Use local projects</button>
+              <button class="help-tip" type="button" data-help="chooseLocal" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button>
+            </div>
           </article>
 
           <article class="source-choice-card card-surface">
@@ -166,7 +180,10 @@
             <h2 data-i18n="choose.githubTitle">GitHub repositories</h2>
             <p data-i18n="choose.githubDesc">Inventory your public, private and archived GitHub repos, pack them into Savant’s 4M window, and audit readiness and architecture.</p>
             <span class="gh-pill hidden" id="pickerGithubStatus"></span>
-            <button class="btn btn-secondary" id="btnChooseGithub" type="button" data-i18n="choose.githubBtn">Use GitHub repositories</button>
+            <div class="action-with-help">
+              <button class="btn btn-secondary" id="btnChooseGithub" type="button" data-i18n="choose.githubBtn">Use GitHub repositories</button>
+              <button class="help-tip" type="button" data-help="chooseGithub" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button>
+            </div>
           </article>
         </div>
       </section>
@@ -259,6 +276,7 @@
             <button class="btn btn-outline btn-sm hidden" id="btnLoadLatestReport" type="button" data-i18n="export.loadLatest">Load last saved report</button>
             <button class="btn btn-secondary btn-sm hidden" id="btnReopenGhSetup" type="button" data-i18n="ghSetup.reopenBtn">GitHub options</button>
             <button class="btn btn-outline btn-sm" id="btnSwitchSource" type="button" data-i18n="mode.switch">Switch source</button>
+            <button class="help-tip" type="button" data-help="switchSource" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button>
           </div>
         </div>
 
@@ -266,6 +284,40 @@
           <span id="demoModeBannerText" data-i18n="demo.bannerText"></span>
           <button class="btn btn-primary btn-sm" id="btnDemoAddKey" type="button" data-i18n="demo.addKeyBtn">Add SubQ API key</button>
         </div>
+
+        <section class="quickstart-banner card-surface hidden" id="quickStartBanner" aria-labelledby="quickStartTitle">
+          <div class="quickstart-head">
+            <strong id="quickStartTitle" data-i18n="guide.bannerTitle">How to use RepoAtlas in 3 quick steps</strong>
+            <div class="quickstart-actions">
+              <button class="btn btn-outline btn-sm" id="btnQuickStartFullGuide" type="button" data-i18n="guide.openFullBtn">Full usage guide</button>
+              <button class="btn btn-secondary btn-sm" id="btnDismissQuickStart" type="button" data-i18n="guide.dismissBtn">Got it, hide</button>
+            </div>
+          </div>
+          <div class="quickstart-steps">
+            <div class="quickstart-step">
+              <span class="quickstart-step-num" aria-hidden="true">1</span>
+              <div>
+                <div class="quickstart-step-title" data-i18n="guide.step1Title">1. Discover or load projects</div>
+                <p class="quickstart-step-desc" data-i18n="guide.step1Desc">Pick Smart auto-detect, Full PC scan, Load demo workspace, or fetch your GitHub repos.</p>
+              </div>
+            </div>
+            <div class="quickstart-step">
+              <span class="quickstart-step-num" aria-hidden="true">2</span>
+              <div>
+                <div class="quickstart-step-title" data-i18n="guide.step2Title">2. Select &amp; check 4M window</div>
+                <p class="quickstart-step-desc" data-i18n="guide.step2Desc">Check the projects you want in Step 2 (or click Smart AI Triage) and keep the gauge under 4M tokens.</p>
+              </div>
+            </div>
+            <div class="quickstart-step">
+              <span class="quickstart-step-num" aria-hidden="true">3</span>
+              <div>
+                <div class="quickstart-step-title" data-i18n="guide.step3Title">3. Run analysis &amp; explore tabs</div>
+                <p class="quickstart-step-desc" data-i18n="guide.step3Desc">Click Run portfolio brain, Snap 1.3 gate, or Deep X-ray, then browse results across the 6 tabs.</p>
+              </div>
+            </div>
+          </div>
+          <p class="quickstart-foot" data-i18n="guide.tipNote">Tip: Click any (?) icon next to a button to see what it does before clicking.</p>
+        </section>
 
         <div class="workspace-grid">
           <aside class="sidebar" data-i18n-aria-label="src.controls" aria-label="Project source and analysis controls">
@@ -277,14 +329,20 @@
 
             <div id="paneLocal">
               <div class="btn-stack">
-                <button class="btn btn-accent" id="btnAutoDetect" type="button">
-                  <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-                  <span data-i18n="src.autoDetect">Smart auto-detect (AI apps &amp; workspaces)</span>
-                </button>
-                <button class="btn btn-secondary" id="btnFullPcScan" type="button">
-                  <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg>
-                  <span data-i18n="src.fullPcScan">Full PC scan (all drives)</span>
-                </button>
+                <div class="action-with-help">
+                  <button class="btn btn-accent" id="btnAutoDetect" type="button">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+                    <span data-i18n="src.autoDetect">Smart auto-detect (AI apps &amp; workspaces)</span>
+                  </button>
+                  <button class="help-tip" type="button" data-help="autoDetect" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button>
+                </div>
+                <div class="action-with-help">
+                  <button class="btn btn-secondary" id="btnFullPcScan" type="button">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg>
+                    <span data-i18n="src.fullPcScan">Full PC scan (all drives)</span>
+                  </button>
+                  <button class="help-tip" type="button" data-help="fullPcScan" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button>
+                </div>
               </div>
 
               <div class="scan-progress hidden" id="scanProgressPanel" role="status" aria-live="polite">
@@ -316,10 +374,13 @@
 
                   <div class="suggested-roots" id="suggestedRoots"></div>
 
-                  <button class="btn btn-outline btn-sm" id="btnLoadDemo" type="button">
-                    <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg>
-                    <span data-i18n="src.loadDemo">Load demo workspace (5 projects)</span>
-                  </button>
+                  <div class="action-with-help">
+                    <button class="btn btn-outline btn-sm" id="btnLoadDemo" type="button">
+                      <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg>
+                      <span data-i18n="src.loadDemo">Load demo workspace (5 projects)</span>
+                    </button>
+                    <button class="help-tip" type="button" data-help="loadDemo" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button>
+                  </div>
                 </div>
               </details>
             </div>
@@ -330,11 +391,13 @@
               <div class="input-row">
                 <input type="text" id="ghUsernameInput" class="input" data-i18n-placeholder="src.ghUser" placeholder="Leave blank to use your signed-in account" autocomplete="username" spellcheck="false" />
                 <button class="btn btn-secondary" id="btnFetchGithub" type="button" data-i18n="src.fetch">Fetch</button>
+                <button class="help-tip" type="button" data-help="fetchGithub" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button>
               </div>
               <label class="field-label" for="ghQuickRepoUrl" data-i18n="ghSetup.opt3Title">Specific repository URL</label>
               <div class="input-row">
                 <input type="text" id="ghQuickRepoUrl" class="input input-code" data-i18n-placeholder="ghSetup.repoPlaceholder" placeholder="https://github.com/owner/repo or owner/repo" autocomplete="off" spellcheck="false" />
                 <button class="btn btn-outline" id="btnAddSingleRepo" type="button" data-i18n="src.fetch">Fetch</button>
+                <button class="help-tip" type="button" data-help="addSingleRepo" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button>
               </div>
               <p class="hint" id="ghAuthHint" data-i18n="src.ghHint">Works with your own account through GITHUB_TOKEN or the gh CLI (public, private and archived), matched against folders on this device.</p>
               <p class="hint hidden" id="ghSummary" role="status"></p>
@@ -344,7 +407,7 @@
           <!-- Step 2 -->
           <section class="card card-surface" aria-labelledby="h-disc">
             <div class="card-header">
-              <div class="card-title"><span class="step-no" id="stepNo2" aria-hidden="true">2</span><h2 id="h-disc" data-i18n="disc.title">Discovered projects</h2></div>
+              <div class="card-title"><span class="step-no" id="stepNo2" aria-hidden="true">2</span><h2 id="h-disc" data-i18n="disc.title">Discovered projects</h2><button class="help-tip" type="button" data-help="stepDiscovered" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button></div>
               <span class="badge" id="selectedCountBadge" role="status">0</span>
             </div>
 
@@ -365,6 +428,7 @@
                 <input type="checkbox" id="chkAutoTriage" />
                 <span data-i18n="triage.autoToggle">Auto-filter after scan (Savant)</span>
               </label>
+              <button class="help-tip" type="button" data-help="aiTriage" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button>
             </div>
 
             <div class="triage-banner hidden" id="triageBanner" role="region"></div>
@@ -391,7 +455,7 @@
           <!-- Step 3 -->
           <section class="card card-surface" aria-labelledby="h-gauge">
             <div class="card-header">
-              <div class="card-title"><span class="step-no" id="stepNo3" aria-hidden="true">3</span><h2 id="h-gauge" data-i18n="gauge.title">Savant context window</h2></div>
+              <div class="card-title"><span class="step-no" id="stepNo3" aria-hidden="true">3</span><h2 id="h-gauge" data-i18n="gauge.title">Savant context window</h2><button class="help-tip" type="button" data-help="contextWindow" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button></div>
               <span class="badge badge-mono" id="packTokensBadge">0</span>
             </div>
 
@@ -420,7 +484,10 @@
             </div>
 
             <div class="effort-row">
-              <label for="lensSelect" data-i18n="lens.label">Analysis focus</label>
+              <span class="label-with-help">
+                <label for="lensSelect" data-i18n="lens.label">Analysis focus</label>
+                <button class="help-tip" type="button" data-help="lensSelect" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button>
+              </span>
               <select id="lensSelect" class="select">
                 <option value="catalog" selected data-i18n="lens.catalog">Portfolio intelligence (products, platforms &amp; bindings)</option>
                 <option value="templates" data-i18n="lens.templates">Reusable templates &amp; copy comparison</option>
@@ -430,7 +497,10 @@
             </div>
 
             <div class="effort-row">
-              <label for="effortSelect" data-i18n="effort.label">Reasoning depth</label>
+              <span class="label-with-help">
+                <label for="effortSelect" data-i18n="effort.label">Reasoning depth</label>
+                <button class="help-tip" type="button" data-help="effortSelect" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button>
+              </span>
               <select id="effortSelect" class="select">
                 <option value="low" selected data-i18n="effort.low">Fast (low)</option>
                 <option value="high" data-i18n="effort.high">Deep (high)</option>
@@ -438,18 +508,27 @@
             </div>
 
             <div class="btn-stack">
-              <button class="btn btn-primary btn-lg" id="btnRunPortfolio" type="button" aria-describedby="runHint">
-                <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2A2.5 2.5 0 0 0 7 4.5v.3A3 3 0 0 0 5 8a3 3 0 0 0 1 2.2A3.5 3.5 0 0 0 5 13a3.5 3.5 0 0 0 2.5 3.3A3 3 0 0 0 12 19V4.5A2.5 2.5 0 0 0 9.5 2zM14.5 2A2.5 2.5 0 0 1 17 4.5v.3A3 3 0 0 1 19 8a3 3 0 0 1-1 2.2 3.5 3.5 0 0 1 1 2.8 3.5 3.5 0 0 1-2.5 3.3A3 3 0 0 1 12 19"/></svg>
-                <span id="runPortfolioLabel">Run portfolio brain on selection</span>
-              </button>
-              <button class="btn btn-snap" id="btnRunSnapGate" type="button">
-                <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg>
-                <span data-i18n="snap.runBtn">Instant Snap 1.3 Launch Gate</span>
-              </button>
-              <button class="btn btn-outline" id="btnRunSingleXray" type="button">
-                <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg>
-                <span data-i18n="run.xray">Deep X-ray &amp; map of one project</span>
-              </button>
+              <div class="action-with-help">
+                <button class="btn btn-primary btn-lg" id="btnRunPortfolio" type="button" aria-describedby="runHint">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2A2.5 2.5 0 0 0 7 4.5v.3A3 3 0 0 0 5 8a3 3 0 0 0 1 2.2A3.5 3.5 0 0 0 5 13a3.5 3.5 0 0 0 2.5 3.3A3 3 0 0 0 12 19V4.5A2.5 2.5 0 0 0 9.5 2zM14.5 2A2.5 2.5 0 0 1 17 4.5v.3A3 3 0 0 1 19 8a3 3 0 0 1-1 2.2 3.5 3.5 0 0 1 1 2.8 3.5 3.5 0 0 1-2.5 3.3A3 3 0 0 1 12 19"/></svg>
+                  <span id="runPortfolioLabel">Run portfolio brain on selection</span>
+                </button>
+                <button class="help-tip" type="button" data-help="runPortfolio" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button>
+              </div>
+              <div class="action-with-help">
+                <button class="btn btn-snap" id="btnRunSnapGate" type="button">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg>
+                  <span data-i18n="snap.runBtn">Instant Snap 1.3 Launch Gate</span>
+                </button>
+                <button class="help-tip" type="button" data-help="runSnapGate" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button>
+              </div>
+              <div class="action-with-help">
+                <button class="btn btn-outline" id="btnRunSingleXray" type="button">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg>
+                  <span data-i18n="run.xray">Deep X-ray &amp; map of one project</span>
+                </button>
+                <button class="help-tip" type="button" data-help="runSingleXray" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button>
+              </div>
             </div>
             <p class="run-hint" id="runHint" role="status" data-i18n="run.hint">Select at least one project in step 2 to continue.</p>
           </section>
@@ -485,6 +564,7 @@
           <div class="cached-lens-bar hidden" id="cachedLensBar" role="group" data-i18n-aria-label="lens.cachedHint" aria-label="Run on Prompt Cache:"></div>
           <div class="export-bar hidden" id="exportResultsBar" role="group" data-i18n-aria-label="export.label" aria-label="Export report">
             <span class="cached-lens-label" data-i18n="export.label">Export report:</span>
+            <button class="help-tip" type="button" data-help="exportBar" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button>
             <button class="btn btn-primary btn-sm" id="btnExportAgentHandoff" type="button" data-i18n="export.agentHandoff">AI Agent Handoff (.md)</button>
             <button class="btn btn-secondary btn-sm" id="btnExportMd" type="button" data-i18n="export.md">Download Markdown (.md)</button>
             <button class="btn btn-secondary btn-sm" id="btnExportJson" type="button" data-i18n="export.json">Download JSON (.json)</button>
@@ -519,7 +599,10 @@
           <!-- Map -->
           <div class="tab-pane" id="tab-map" role="tabpanel" aria-labelledby="tab-btn-map" tabindex="0" hidden>
             <div class="map-toolbar">
-              <span id="mapModeLabel" class="badge"></span>
+              <div class="card-title">
+                <span id="mapModeLabel" class="badge"></span>
+                <button class="help-tip" type="button" data-help="mapTab" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button>
+              </div>
               <div class="map-zoom-controls" role="group" data-i18n-aria-label="map.zoomControls" aria-label="Architecture map zoom controls">
                 <button class="btn btn-secondary btn-icon" id="btnZoomIn" type="button" data-i18n-aria-label="map.zoomIn" aria-label="Zoom in">+</button>
                 <button class="btn btn-secondary btn-icon" id="btnZoomOut" type="button" data-i18n-aria-label="map.zoomOut" aria-label="Zoom out">−</button>
@@ -565,6 +648,7 @@
                 <label for="chatInput" class="sr-only" data-i18n="chat.label">Your question</label>
                 <input type="text" id="chatInput" class="input" data-i18n-placeholder="chat.placeholder" placeholder="Ask about vulnerabilities, missing features or reusable code…" autocomplete="off" />
                 <button class="btn btn-primary" type="submit" data-i18n="chat.send">Send</button>
+                <button class="help-tip" type="button" data-help="chatTab" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button>
               </form>
             </div>
           </div>
@@ -650,7 +734,10 @@
   <div class="modal-backdrop" id="patchModal" hidden>
     <div class="modal card-surface modal-wide" role="dialog" aria-modal="true" aria-labelledby="patchModalTitle">
       <div class="modal-header">
-        <h2 id="patchModalTitle">Generated Patch Preview</h2>
+        <div class="card-title">
+          <h2 id="patchModalTitle">Generated Patch Preview</h2>
+          <button class="help-tip" type="button" data-help="patchDryRun" data-i18n-aria-label="help.triggerAria" aria-label="Show help" aria-expanded="false" aria-controls="helpPopover">?</button>
+        </div>
         <button class="btn btn-ghost btn-icon" id="btnClosePatch" type="button" data-i18n-aria-label="common.close" aria-label="Close">
           <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
@@ -671,6 +758,74 @@
         <button class="btn btn-primary" id="btnDownloadPatch" type="button" data-i18n="patch.downloadBtn">Download .patch</button>
       </div>
     </div>
+  </div>
+
+  <!-- ================= Quick-Start Usage Guide dialog ================= -->
+  <div class="modal-backdrop" id="helpGuideModal" hidden>
+    <div class="modal card-surface modal-wide" role="dialog" aria-modal="true" aria-labelledby="helpGuideTitle">
+      <div class="modal-header">
+        <h2 id="helpGuideTitle" data-i18n="guide.modalTitle">RepoAtlas Quick-Start &amp; Feature Guide</h2>
+        <button class="btn btn-ghost btn-icon" id="btnCloseHelpGuide" type="button" data-i18n-aria-label="common.close" aria-label="Close">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="hint" style="margin-block-start:0" data-i18n="guide.modalIntro">RepoAtlas packs your entire workspace into SubQ Savant’s 4M-token context window—no RAG chunking, no blind uploads, and all secrets redacted locally first.</p>
+        <div class="guide-grid">
+          <section class="guide-card">
+            <h3 data-i18n="guide.secWorkflow">3-Step Workflow</h3>
+            <ol class="guide-list">
+              <li><strong data-i18n="guide.step1Title">1. Discover or load projects</strong> — <span data-i18n="guide.step1Desc">Pick Smart auto-detect, Full PC scan, Load demo workspace, or fetch your GitHub repos.</span></li>
+              <li><strong data-i18n="guide.step2Title">2. Select &amp; check 4M window</strong> — <span data-i18n="guide.step2Desc">Check the projects you want in Step 2 (or click Smart AI Triage) and keep the gauge under 4M tokens.</span></li>
+              <li><strong data-i18n="guide.step3Title">3. Run analysis &amp; explore tabs</strong> — <span data-i18n="guide.step3Desc">Click Run portfolio brain, Snap 1.3 gate, or Deep X-ray, then browse results across the 6 tabs.</span></li>
+            </ol>
+          </section>
+
+          <section class="guide-card">
+            <h3 data-i18n="guide.secButtons">Which Analysis Button Should I Click?</h3>
+            <ul class="guide-list">
+              <li data-i18n="guide.btnPortfolioExplain">Run portfolio brain: Analyzes all checked projects together, compares them, classifies readiness, and maps cross-repo insights.</li>
+              <li data-i18n="guide.btnSnapExplain">Instant Snap 1.3 Launch Gate: Fast parallel per-repo go/no-go verdict using Snap 1.3 logprobs ($0.04/1M input).</li>
+              <li data-i18n="guide.btnXrayExplain">Deep X-ray &amp; map: Audits a single chosen project line-by-line with security findings, architecture diagram, and unified .patch fixes.</li>
+            </ul>
+          </section>
+
+          <section class="guide-card">
+            <h3 data-i18n="guide.secTabs">What Each Results Tab Shows</h3>
+            <ul class="guide-list">
+              <li data-i18n="guide.tabBoardExplain">Portfolio board: Overall KPIs, Snap 1.3 cards, and per-project status cards with duplicate badges.</li>
+              <li data-i18n="guide.tabCrossExplain">Cross-repo insights: Shared dependencies, duplicate clusters, overlapping APIs, and transplantable modules.</li>
+              <li data-i18n="guide.tabMapExplain">Architecture map: Interactive SVG graph of repos, services, and AI tools plus a text alternative.</li>
+              <li data-i18n="guide.tabFindingsExplain">Deep audit: Severity-filtered code &amp; security issues, remediation steps, and AI patch generation.</li>
+              <li data-i18n="guide.tabTemplatesExplain">Reusable templates: Export shared architecture specs, starter manifests, and transplant patches.</li>
+              <li data-i18n="guide.tabChatExplain">Cached chat: Ask follow-up questions against the active Savant Prompt Cache at huge cache savings.</li>
+            </ul>
+          </section>
+
+          <section class="guide-card">
+            <h3 data-i18n="guide.secSafety">Privacy, Safety &amp; Preview Mode</h3>
+            <ul class="guide-list">
+              <li data-i18n="guide.safety1">Local secret redaction strips .env keys, tokens, and private certificates before any text leaves your machine.</li>
+              <li data-i18n="guide.safety2">Patch Dry-Run runs read-only git apply --check so local repository files are never edited automatically.</li>
+              <li data-i18n="guide.safety3">No API key yet? Explore demo workspace lets you test discovery, BPE token sizing, and templates safely.</li>
+            </ul>
+          </section>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" id="btnRestoreQuickStart" type="button" data-i18n="guide.restoreBannerBtn">Show quick-start banner</button>
+        <button class="btn btn-primary" id="btnCloseHelpGuideFooter" type="button" data-i18n="common.close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= Floating contextual ? popover ================= -->
+  <div class="help-popover card-surface" id="helpPopover" role="dialog" aria-labelledby="helpPopoverTitle" hidden>
+    <div class="help-popover-head">
+      <strong id="helpPopoverTitle"></strong>
+      <button class="btn btn-ghost btn-icon help-popover-close" id="btnCloseHelpPopover" type="button" data-i18n-aria-label="help.closeAria" aria-label="Close help tooltip">×</button>
+    </div>
+    <p class="help-popover-body" id="helpPopoverBody"></p>
   </div>
 
   <script type="module" src="./app.js"></script>

@@ -69,7 +69,13 @@ async function runAuditGates() {
     }
     assert.ok(enKeys.has(k), `public/app.js references missing i18n key: ${k}`);
   }
-  console.log(`✓ Gate 2: i18n parity verified (${enKeys.size} keys across 4 locales + static usages)`);
+  const helpIds = [...htmlRaw.matchAll(/\bdata-help="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(helpIds.length >= 15, `Expected at least 15 contextual help triggers (found ${helpIds.length})`);
+  for (const id of helpIds) {
+    assert.ok(enKeys.has(`help.${id}.title`), `Missing help title i18n key: help.${id}.title`);
+    assert.ok(enKeys.has(`help.${id}.body`), `Missing help body i18n key: help.${id}.body`);
+  }
+  console.log(`✓ Gate 2: i18n parity verified (${enKeys.size} keys across 4 locales + ${helpIds.length} help triggers)`);
 
   // 3. Static $('id') DOM wiring verification
   const htmlIds = new Set([...htmlRaw.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
@@ -90,6 +96,8 @@ async function runAuditGates() {
   assert.equal(modalWideCount, 1, `.modal-wide must be defined exactly once (found ${modalWideCount})`);
   assert.ok(!/id="triageBanner"[^>]*aria-live/i.test(htmlRaw), '#triageBanner must not carry container-wide aria-live');
   assert.ok(!/id="snapGateSection"[^>]*aria-live/i.test(htmlRaw), '#snapGateSection must not carry container-wide aria-live');
+  assert.ok(/\.help-popover\s*\{[^}]*max-width:\s*min\(/i.test(cssRaw), '.help-popover must clamp width with min() for mobile safety');
+  assert.ok(!/<button\b[^>]*>(?:(?!<\/button>)[\s\S])*<button\b[^>]*class="help-tip"/i.test(htmlRaw), 'No .help-tip button may be nested inside another <button>');
   console.log('✓ Gate 4: Responsive CSS & ARIA container guards verified');
 
   // 5. Zero external dependencies & repository hygiene

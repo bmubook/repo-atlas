@@ -1784,6 +1784,33 @@ async function runTests() {
     assert.ok(finalHtmlRaw.includes('id="demoModeBanner"'), 'index.html must include demoModeBanner');
 
     console.log('✓ Test 16 passed: Logic & Usability audit regressions verified');
+
+    // Test 17: Contextual ? Help System + Quick-Start Guide parity & wiring
+    assert.ok(finalHtmlRaw.includes('id="btnOpenHelpGuide"'), 'index.html must include header guide button');
+    assert.ok(finalHtmlRaw.includes('id="helpGuideModal"'), 'index.html must include helpGuideModal');
+    assert.ok(finalHtmlRaw.includes('id="quickStartBanner"'), 'index.html must include quickStartBanner');
+    assert.ok(finalHtmlRaw.includes('id="helpPopover"'), 'index.html must include floating helpPopover');
+    assert.ok(finalAppRaw.includes('openHelpPopover'), 'app.js must implement openHelpPopover');
+    assert.ok(finalAppRaw.includes('openHelpGuide'), 'app.js must implement openHelpGuide');
+    assert.ok(finalAppRaw.includes('GUIDE_DISMISSED_KEY'), 'app.js must persist quick-start dismissal');
+    const [enRaw17, arRaw17] = await Promise.all([
+      fs.readFile(path.join(ROOT_DIR, 'public', 'i18n', 'locales', 'en.js'), 'utf8'),
+      fs.readFile(path.join(ROOT_DIR, 'public', 'i18n', 'locales', 'ar.js'), 'utf8')
+    ]);
+    const helpIds17 = [...finalHtmlRaw.matchAll(/\bdata-help="([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(helpIds17.length >= 20, `Expected at least 20 contextual ? help triggers, got ${helpIds17.length}`);
+    for (const hid of helpIds17) {
+      assert.ok(enRaw17.includes(`'help.${hid}.title'`), `en.js missing help.${hid}.title`);
+      assert.ok(enRaw17.includes(`'help.${hid}.body'`), `en.js missing help.${hid}.body`);
+      assert.ok(arRaw17.includes(`'help.${hid}.title'`), `ar.js missing help.${hid}.title`);
+      assert.ok(arRaw17.includes(`'help.${hid}.body'`), `ar.js missing help.${hid}.body`);
+    }
+    assert.ok(
+      !/<button\b[^>]*>(?:(?!<\/button>)[\s\S])*<button\b[^>]*class="help-tip"/i.test(finalHtmlRaw),
+      'Contextual .help-tip triggers must never be nested inside another <button>'
+    );
+
+    console.log(`✓ Test 17 passed: Contextual ? help (${helpIds17.length} triggers) & quick-start guide verified`);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await fs.rm(srvSandbox, { recursive: true, force: true }).catch(() => {});
